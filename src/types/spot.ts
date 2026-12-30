@@ -140,14 +140,14 @@ export const GALAXY_S23_PLUS_SPECS = {
 } as const;
 
 export const DEFAULT_APPS: SpotAppItem[] = [
-  { id: 'kakaotalk', name: '카카오톡', packageName: 'com.kakao.talk', category: '메신저', enabled: true, customColor: '#D9B643' },
-  { id: 'messages', name: '삼성 메시지', packageName: 'com.samsung.android.messaging', category: '메신저', enabled: true, customColor: '#5B9FD3' },
-  { id: 'spotify', name: 'Spotify', packageName: 'com.spotify.music', category: '미디어', enabled: true, customColor: '#3BA56A' },
-  { id: 'ytmusic', name: 'YouTube Music', packageName: 'com.google.android.apps.youtube.music', category: '미디어', enabled: true, customColor: '#D95C5C' },
-  { id: 'clock', name: '시계 (타이머)', packageName: 'com.sec.android.app.clockpackage', category: '통화·유틸', enabled: true, customColor: '#6C8ED6' },
-  { id: 'phone', name: '전화', packageName: 'com.samsung.android.dialer', category: '통화·유틸', enabled: true, customColor: '#3BA56A' },
-  { id: 'tmap', name: 'TMAP', packageName: 'com.skt.tmap.ku', category: '내비게이션', enabled: true, customColor: '#5B9FD3' },
-  { id: 'naver_map', name: '네이버 지도', packageName: 'com.nhn.android.nmap', category: '내비게이션', enabled: true, customColor: '#3BA56A' },
+  { id: 'kakaotalk', name: '카카오톡', packageName: 'com.kakao.talk', category: '메신저', enabled: true, customColor: '#FBC02D' },
+  { id: 'messages', name: '삼성 메시지', packageName: 'com.samsung.android.messaging', category: '메신저', enabled: true, customColor: '#1E88E5' },
+  { id: 'spotify', name: 'Spotify', packageName: 'com.spotify.music', category: '미디어', enabled: true, customColor: '#E53935' },
+  { id: 'ytmusic', name: 'YouTube Music', packageName: 'com.google.android.apps.youtube.music', category: '미디어', enabled: true, customColor: '#E53935' },
+  { id: 'clock', name: '시계 (타이머)', packageName: 'com.sec.android.app.clockpackage', category: '통화·유틸', enabled: true, customColor: '#1E88E5' },
+  { id: 'phone', name: '전화', packageName: 'com.samsung.android.dialer', category: '통화·유틸', enabled: true, customColor: '#1E88E5' },
+  { id: 'tmap', name: 'TMAP', packageName: 'com.skt.tmap.ku', category: '내비게이션', enabled: true, customColor: '#1E88E5' },
+  { id: 'naver_map', name: '네이버 지도', packageName: 'com.nhn.android.nmap', category: '내비게이션', enabled: true, customColor: '#FBC02D' },
 ];
 
 export const DEFAULT_SYSTEM_EVENTS: SystemEventItem[] = [
@@ -191,7 +191,7 @@ export const DEFAULT_SETTINGS: SpotSettings = {
   reverseOrder: false,
   showImages: true,
   maxTextLines: 5,
-  defaultColor: '#090A0C',
+  defaultColor: '#000000',
   colorMode: 'default',
   showVisualizer: true,
   showMusicControls: true,
@@ -234,7 +234,7 @@ export const DEMO_NOTIFICATIONS: SpotNotification[] = [
     title: '김민수',
     body: '오늘 저녁 7시에 강남역 10번 출구에서 볼까? 늦으면 메시지 줘.',
     timestamp: '20:38',
-    accentColor: '#D9B643',
+    accentColor: '#FBC02D',
     meta: '방금 전',
   },
   {
@@ -245,7 +245,7 @@ export const DEMO_NOTIFICATIONS: SpotNotification[] = [
     title: 'Night Drive',
     body: 'Sora Kim · Late Transit',
     timestamp: '20:36',
-    accentColor: '#3BA56A',
+    accentColor: '#E53935',
     meta: '01:42 / 03:28',
   },
   {
@@ -257,7 +257,7 @@ export const DEMO_NOTIFICATIONS: SpotNotification[] = [
     body: '25분 집중 세션 진행 중',
     timestamp: '20:35',
     persistent: true,
-    accentColor: '#6C8ED6',
+    accentColor: '#1E88E5',
     meta: '12:40 남음',
   },
   {
@@ -269,7 +269,7 @@ export const DEMO_NOTIFICATIONS: SpotNotification[] = [
     body: '본인확인 인증번호 [482910]를 입력해 주세요.',
     timestamp: '20:34',
     sensitive: true,
-    accentColor: '#5B9FD3',
+    accentColor: '#1E88E5',
     meta: '보안 알림',
   },
   {
@@ -280,7 +280,7 @@ export const DEMO_NOTIFICATIONS: SpotNotification[] = [
     title: '테헤란로 우회전',
     body: '320m 앞 우회전 · 도착 예정 20:54',
     timestamp: '20:32',
-    accentColor: '#5B9FD3',
+    accentColor: '#1E88E5',
     meta: '8.4km',
   },
   {
@@ -291,7 +291,7 @@ export const DEMO_NOTIFICATIONS: SpotNotification[] = [
     title: '초고속 충전 중',
     body: '배터리 78% · 완충까지 약 24분',
     timestamp: '20:30',
-    accentColor: '#3BA56A',
+    accentColor: '#FBC02D',
     meta: '45W',
   },
 ];

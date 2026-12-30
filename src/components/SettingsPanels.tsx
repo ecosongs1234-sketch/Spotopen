@@ -45,7 +45,7 @@ interface SettingsPanelsProps {
   onToggleSystemEvent: (eventId: 'charging' | 'bluetooth' | 'silent' | 'hotspot', enabled: boolean) => void;
 }
 
-const FLAT_SWATCHES = ['#090A0C', '#181B20', '#1E242D', '#16231C', '#241B1B', '#252117'];
+const FLAT_SWATCHES = ['#000000', '#FFFFFF', '#E53935', '#FBC02D', '#1E88E5'];
 
 export function SettingsPanels({
   route,
@@ -118,12 +118,12 @@ export function SettingsPanels({
           <button
             type="button"
             onClick={onResetAll}
-            className="w-full flex items-center gap-3.5 px-4 py-3.5 min-h-[58px] text-left hover:bg-[#21252B] transition-colors cursor-pointer"
+            className="w-full flex items-center gap-3.5 px-5 py-4 min-h-[62px] text-left hover:bg-[#E53935]/15 transition-colors cursor-pointer"
           >
-            <RotateCcw className="w-5 h-5 text-[#9AA3AE] shrink-0" aria-hidden="true" />
+            <RotateCcw className="w-5 h-5 text-[#E53935] shrink-0" aria-hidden="true" />
             <div>
-              <div className="text-[15px] font-medium text-[#F2F4F7]">모든 설정 초기화</div>
-              <div className="text-[13px] text-[#9AA3AE]">갤럭시 S23+ 기본 좌표 및 옵션으로 복원</div>
+              <div className="text-[15px] font-semibold text-[#FFFFFF]">모든 설정 초기화</div>
+              <div className="text-[13px] text-[#FFFFFF]/75">갤럭시 S23+ 기본 좌표 및 옵션으로 복원</div>
             </div>
           </button>
         </SettingCard>
@@ -204,7 +204,7 @@ export function SettingsPanels({
         </SettingCard>
 
         <SectionLabel>중복 팝업 방지 (One UI)</SectionLabel>
-        <div className="rounded-xl bg-[#1A1D21] border border-[#272B31] p-4 text-[13px] text-[#9AA3AE] leading-relaxed">
+        <div className="rounded-2xl bg-[#000000] border border-[#FFFFFF] p-5 text-[13px] text-[#FFFFFF] leading-relaxed">
           갤럭시 S23+ 설정 → 알림 → 알림 팝업 스타일 → 앱별 팝업 알림을 끄거나 간단한 팝업 알림을 비활성화하면 이중 팝업을 방지할 수 있습니다.
         </div>
       </div>
@@ -420,9 +420,9 @@ export function SettingsPanels({
               onSelect={() => onUpdate({ colorMode: mode.id })}
             />
           ))}
-          <div className="px-4 py-3.5 flex items-center justify-between gap-3">
-            <span className="text-[13px] text-[#9AA3AE]">기본 배경 단색</span>
-            <div className="flex items-center gap-2">
+          <div className="px-5 py-4 flex items-center justify-between gap-3">
+            <span className="text-[13px] font-semibold text-[#FFFFFF]">기본 배경 단색</span>
+            <div className="flex items-center gap-2.5">
               {FLAT_SWATCHES.map((hex) => (
                 <button
                   key={hex}
@@ -431,8 +431,8 @@ export function SettingsPanels({
                   onClick={() => onUpdate({ defaultColor: hex, colorMode: 'default' })}
                   className={`h-7 w-7 rounded-full border-2 cursor-pointer transition-transform ${
                     settings.defaultColor === hex
-                      ? 'border-[#5B9FD3] scale-110'
-                      : 'border-[#3B424D]'
+                      ? 'border-[#1E88E5] scale-115'
+                      : 'border-[#FFFFFF]'
                   }`}
                   style={{ backgroundColor: hex }}
                 />
@@ -481,16 +481,16 @@ export function SettingsPanels({
     return (
       <div className="space-y-1">
         <SectionLabel>팝업 기본 위치</SectionLabel>
-        <div className="rounded-xl bg-[#1A1D21] border border-[#272B31] p-2 grid grid-cols-3 gap-1.5">
+        <div className="rounded-2xl bg-[#000000] border border-[#FFFFFF] p-2 grid grid-cols-3 gap-1.5">
           {anchors.map((a) => (
             <button
               key={a.id}
               type="button"
               onClick={() => onUpdate({ anchor: a.id })}
-              className={`py-2.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
+              className={`py-2.5 rounded-xl text-[13px] font-bold transition-colors cursor-pointer ${
                 settings.anchor === a.id
-                  ? 'bg-[#5B9FD3] text-[#0B1520]'
-                  : 'bg-[#22262C] text-[#B6BEC8] hover:text-[#F2F4F7]'
+                  ? 'bg-[#1E88E5] text-[#FFFFFF]'
+                  : 'bg-[#000000] text-[#FFFFFF] hover:bg-[#1E88E5]/20'
               }`}
             >
               {a.label}
@@ -548,7 +548,7 @@ export function SettingsPanels({
           <button
             type="button"
             onClick={() => onUpdate(resetPositionSettings(settings))}
-            className="w-full px-4 py-3.5 text-left text-[14px] font-medium text-[#5B9FD3] hover:bg-[#21252B] transition-colors cursor-pointer"
+            className="w-full px-5 py-4 text-left text-[14px] font-bold text-[#E53935] hover:bg-[#E53935]/15 transition-colors cursor-pointer"
           >
             S23+ 기본값으로 초기화
           </button>
@@ -587,7 +587,7 @@ export function SettingsPanels({
   if (route === 'lab') {
     return (
       <div className="space-y-1">
-        <div className="rounded-2xl bg-[#1A1D21] border border-[#272B31] p-5 text-[13.5px] leading-relaxed text-[#B6BEC8]">
+        <div className="rounded-2xl bg-[#000000] border border-[#FFFFFF] p-5 text-[13.5px] leading-relaxed text-[#FFFFFF]">
           미국·한국·유럽 등 글로벌 Google Play·Reddit·삼성 커뮤니티 리뷰에서 기존 dynamicSpot의 아쉬운 점으로 반복 언급된 문제들을 직접 해결한 실험실 기능입니다.
         </div>
 
@@ -655,8 +655,8 @@ export function SettingsPanels({
             checked={settings.labStrictPrivacy}
             onChange={(labStrictPrivacy) => onUpdate({ labStrictPrivacy })}
           />
-          <div className="px-5 py-4 text-[13px] leading-relaxed text-[#9AA3AE]">
-            Android APK는 <span className="font-mono text-[#D8DEE6]">INTERNET</span> 권한을 전혀 요청하지 않으며, <span className="font-mono text-[#D8DEE6]">canRetrieveWindowContent=false</span>로 화면 내용을 읽지 않습니다.
+          <div className="px-5 py-4 text-[13px] leading-relaxed text-[#FFFFFF]">
+            Android APK는 <span className="font-mono font-bold text-[#FBC02D]">INTERNET</span> 권한을 전혀 요청하지 않으며, <span className="font-mono font-bold text-[#FBC02D]">canRetrieveWindowContent=false</span>로 화면 내용을 읽지 않습니다.
           </div>
         </SettingCard>
       </div>
@@ -760,7 +760,7 @@ export function SettingsPanels({
       </SettingCard>
 
       <SectionLabel>도움말</SectionLabel>
-      <div className="rounded-xl bg-[#1A1D21] border border-[#272B31] p-4 text-[13px] text-[#9AA3AE] leading-relaxed space-y-1">
+      <div className="rounded-2xl bg-[#000000] border border-[#FFFFFF] p-5 text-[13px] text-[#FFFFFF] leading-relaxed space-y-1">
         <p>탭: 펼치기</p>
         <p>위로 끌어올렸다 놓기: 다음 활동</p>
         <p>아래로 스와이프: 화면이 다시 켜질 때까지 숨기기</p>
@@ -780,16 +780,16 @@ interface SelectRowProps<T extends string> {
 
 function SelectRow<T extends string>({ label, value, options, onChange }: SelectRowProps<T>) {
   return (
-    <div className="flex items-center justify-between gap-4 px-4 py-3.5 min-h-[58px]">
-      <label className="text-[14px] font-medium text-[#F2F4F7] shrink-0">{label}</label>
+    <div className="flex items-center justify-between gap-4 px-5 py-4 min-h-[62px]">
+      <label className="text-[14px] font-semibold text-[#FFFFFF] shrink-0">{label}</label>
       <select
         aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
-        className="rounded-lg bg-[#22262C] border border-[#2F353E] px-3 py-2 text-[13px] text-[#F2F4F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9FD3] cursor-pointer"
+        className="rounded-lg bg-[#000000] border border-[#FFFFFF] px-3 py-2 text-[13px] font-semibold text-[#FFFFFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E88E5] cursor-pointer"
       >
         {options.map((opt) => (
-          <option key={opt.id} value={opt.id}>
+          <option key={opt.id} value={opt.id} className="bg-[#000000] text-[#FFFFFF]">
             {opt.label}
           </option>
         ))}

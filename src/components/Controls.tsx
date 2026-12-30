@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react';
 
 export function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <h2 className="px-1 pt-7 pb-3 text-[13px] font-semibold tracking-wide text-[#5B9FD3]">
+    <h2 className="px-1 pt-7 pb-3 text-[13px] font-bold tracking-wide text-[#FBC02D]">
       {children}
     </h2>
   );
@@ -11,7 +11,7 @@ export function SectionLabel({ children }: { children: ReactNode }) {
 
 export function SettingCard({ children }: { children: ReactNode }) {
   return (
-    <div className="rounded-2xl bg-[#1A1D21] border border-[#272B31] divide-y divide-[#252A30] overflow-hidden">
+    <div className="rounded-2xl bg-[#000000] border border-[#FFFFFF] divide-y divide-[#FFFFFF]/25 overflow-hidden">
       {children}
     </div>
   );
@@ -31,17 +31,17 @@ export function ToggleSwitch({ checked, label, onChange }: ToggleSwitchProps) {
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9FD3] focus-visible:ring-offset-2 focus-visible:ring-offset-[#1A1D21] cursor-pointer ${
+      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E88E5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#000000] cursor-pointer ${
         checked
-          ? 'bg-[#5B9FD3] border-[#5B9FD3]'
-          : 'bg-[#2C313A] border-[#3B424D]'
+          ? 'bg-[#1E88E5] border-[#1E88E5]'
+          : 'bg-[#000000] border-[#FFFFFF]'
       }`}
     >
       <span
         className={`inline-block h-5 w-5 rounded-full transition-transform duration-150 ${
           checked
-            ? 'translate-x-6 bg-[#0B1520]'
-            : 'translate-x-1 bg-[#B6BEC8]'
+            ? 'translate-x-6 bg-[#FFFFFF]'
+            : 'translate-x-1 bg-[#FFFFFF]'
         }`}
       />
     </button>
@@ -60,11 +60,11 @@ export function ToggleRow({ title, subtitle, icon, checked, onChange }: ToggleRo
   return (
     <div className="flex items-center justify-between gap-5 px-5 py-4 min-h-[68px]">
       <div className="flex items-center gap-4 min-w-0">
-        {icon && <span className="shrink-0 text-[#5B9FD3]">{icon}</span>}
+        {icon && <span className="shrink-0 text-[#1E88E5]">{icon}</span>}
         <div className="min-w-0">
-          <div className="text-[15px] font-medium text-[#F2F4F7] leading-snug">{title}</div>
+          <div className="text-[15px] font-semibold text-[#FFFFFF] leading-snug">{title}</div>
           {subtitle && (
-            <div className="mt-1 text-[13px] text-[#9AA3AE] leading-relaxed">{subtitle}</div>
+            <div className="mt-1 text-[13px] text-[#FFFFFF]/75 leading-relaxed">{subtitle}</div>
           )}
         </div>
       </div>
@@ -86,18 +86,18 @@ export function NavRow({ title, subtitle, icon, trailing, onClick }: NavRowProps
     <button
       type="button"
       onClick={onClick}
-      className="w-full flex items-center justify-between gap-5 px-5 py-4 min-h-[70px] text-left hover:bg-[#21252B] active:bg-[#252A31] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#5B9FD3] cursor-pointer"
+      className="w-full flex items-center justify-between gap-5 px-5 py-4 min-h-[70px] text-left hover:bg-[#1E88E5]/15 active:bg-[#1E88E5]/25 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1E88E5] cursor-pointer"
     >
       <div className="flex items-center gap-4 min-w-0">
-        {icon && <span className="shrink-0 text-[#5B9FD3]">{icon}</span>}
+        {icon && <span className="shrink-0 text-[#1E88E5]">{icon}</span>}
         <div className="min-w-0">
-          <div className="text-[15px] font-medium text-[#F2F4F7] leading-snug">{title}</div>
+          <div className="text-[15px] font-semibold text-[#FFFFFF] leading-snug">{title}</div>
           {subtitle && (
-            <div className="mt-1 text-[13px] text-[#9AA3AE] leading-relaxed">{subtitle}</div>
+            <div className="mt-1 text-[13px] text-[#FFFFFF]/75 leading-relaxed">{subtitle}</div>
           )}
         </div>
       </div>
-      <div className="flex items-center gap-2 shrink-0 text-[#7A8491]">
+      <div className="flex items-center gap-2 shrink-0 text-[#1E88E5]">
         {trailing}
         <ChevronRight className="w-4 h-4" aria-hidden="true" />
       </div>
@@ -119,18 +119,18 @@ export function RadioRow({ title, subtitle, selected, onSelect }: RadioRowProps)
       role="radio"
       aria-checked={selected}
       onClick={onSelect}
-      className="w-full flex items-center justify-between gap-5 px-5 py-4 min-h-[62px] text-left hover:bg-[#21252B] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#5B9FD3] cursor-pointer"
+      className="w-full flex items-center justify-between gap-5 px-5 py-4 min-h-[62px] text-left hover:bg-[#1E88E5]/15 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1E88E5] cursor-pointer"
     >
       <div className="min-w-0">
-        <div className="text-[15px] font-medium text-[#F2F4F7]">{title}</div>
-        {subtitle && <div className="mt-1 text-[13px] text-[#9AA3AE] leading-relaxed">{subtitle}</div>}
+        <div className="text-[15px] font-semibold text-[#FFFFFF]">{title}</div>
+        {subtitle && <div className="mt-1 text-[13px] text-[#FFFFFF]/75 leading-relaxed">{subtitle}</div>}
       </div>
       <span
         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
-          selected ? 'border-[#5B9FD3]' : 'border-[#646E7B]'
+          selected ? 'border-[#1E88E5]' : 'border-[#FFFFFF]'
         }`}
       >
-        {selected && <span className="h-2.5 w-2.5 rounded-full bg-[#5B9FD3]" />}
+        {selected && <span className="h-2.5 w-2.5 rounded-full bg-[#1E88E5]" />}
       </span>
     </button>
   );
@@ -170,12 +170,12 @@ export function StepperSlider({
     <div className="px-5 py-4">
       <div className="flex items-baseline justify-between gap-2 mb-3.5">
         <div>
-          <label htmlFor={id} className="text-[14.5px] font-medium text-[#F2F4F7]">
+          <label htmlFor={id} className="text-[14.5px] font-semibold text-[#FFFFFF]">
             {label}
           </label>
-          {subtitle && <div className="text-[12.5px] text-[#9AA3AE] mt-1 leading-relaxed">{subtitle}</div>}
+          {subtitle && <div className="text-[12.5px] text-[#FFFFFF]/75 mt-1 leading-relaxed">{subtitle}</div>}
         </div>
-        <span className="font-mono text-[13px] font-medium text-[#F2F4F7] tabular-nums shrink-0">
+        <span className="font-mono text-[13px] font-bold text-[#FBC02D] tabular-nums shrink-0">
           {value} {unit}
         </span>
       </div>
@@ -184,7 +184,7 @@ export function StepperSlider({
           type="button"
           onClick={decrement}
           aria-label={`${label} 줄이기`}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#5B9FD3] text-[#5B9FD3] hover:bg-[#5B9FD3] hover:text-[#0B1520] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9FD3] cursor-pointer"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#FFFFFF] text-[#FFFFFF] hover:bg-[#1E88E5] hover:border-[#1E88E5] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E88E5] cursor-pointer"
         >
           {leftIcon}
         </button>
@@ -202,7 +202,7 @@ export function StepperSlider({
           type="button"
           onClick={increment}
           aria-label={`${label} 늘리기`}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#5B9FD3] text-[#5B9FD3] hover:bg-[#5B9FD3] hover:text-[#0B1520] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9FD3] cursor-pointer"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#FFFFFF] text-[#FFFFFF] hover:bg-[#1E88E5] hover:border-[#1E88E5] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E88E5] cursor-pointer"
         >
           {rightIcon}
         </button>

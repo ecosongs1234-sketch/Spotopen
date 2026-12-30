@@ -172,10 +172,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 isTimer = false,
                 isCall = false,
                 largeIcon = null,
-                appIcon = createCircleBadgeBitmap("#3BA56A", "♪"),
+                appIcon = createCircleBadgeBitmap("#E53935", "♪"),
                 contentIntent = null,
                 actions = listOf(SpotAction("이전", null), SpotAction("일시정지", null), SpotAction("다음", null)),
-                accentColor = 0xFF3BA56A.toInt(),
+                accentColor = 0xFFE53935.toInt(),
                 isClearable = true,
             )
             "timer" -> SpotPayload(
@@ -190,10 +190,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 isTimer = true,
                 isCall = false,
                 largeIcon = null,
-                appIcon = createCircleBadgeBitmap("#5B9FD3", "⏱"),
+                appIcon = createCircleBadgeBitmap("#1E88E5", "⏱"),
                 contentIntent = null,
                 actions = listOf(SpotAction("일시정지", null), SpotAction("종료", null)),
-                accentColor = 0xFF5B9FD3.toInt(),
+                accentColor = 0xFF1E88E5.toInt(),
                 isClearable = true,
             )
             else -> SpotPayload(
@@ -208,10 +208,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 isTimer = false,
                 isCall = false,
                 largeIcon = null,
-                appIcon = createCircleBadgeBitmap("#D9B643", "M"),
+                appIcon = createCircleBadgeBitmap("#FBC02D", "M"),
                 contentIntent = null,
                 actions = listOf(SpotAction("읽음", null), SpotAction("답장", null)),
-                accentColor = 0xFFD9B643.toInt(),
+                accentColor = 0xFFFBC02D.toInt(),
                 isClearable = true,
             )
         }
@@ -264,7 +264,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         val cDot = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#5B9FD3"))
+                setColor(Color.parseColor("#1E88E5"))
             }
             layoutParams = FrameLayout.LayoutParams(dp(8), dp(8), Gravity.END or Gravity.CENTER_VERTICAL).apply {
                 marginEnd = dp(4)
@@ -272,7 +272,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
 
         val cLabel = TextView(this).apply {
-            setTextColor(Color.parseColor("#5B9FD3"))
+            setTextColor(Color.parseColor("#1E88E5"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.MONOSPACE
             maxLines = 1
@@ -298,7 +298,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dp(2).toFloat()
-                    setColor(Color.parseColor("#3BA56A"))
+                    setColor(Color.parseColor("#FBC02D"))
                 }
                 layoutParams = LinearLayout.LayoutParams(dp(3), dp(6 + (idx % 2) * 5)).apply {
                     if (idx > 0) marginStart = dp(2)
@@ -319,6 +319,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
         // ---- 2) EXPANDED DYNAMICSPOT CARD ----
         val eCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
             setPadding(dp(16), dp(14), dp(16), dp(14))
             visibility = View.GONE
             alpha = 0f
@@ -327,6 +329,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
         }
 
         val eIcon = ImageView(this).apply {
@@ -343,7 +347,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
 
         val eTitle = TextView(this).apply {
-            setTextColor(Color.parseColor("#F5F7FA"))
+            setTextColor(Color.parseColor("#FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             maxLines = 1
@@ -351,7 +355,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
 
         val eMeta = TextView(this).apply {
-            setTextColor(Color.parseColor("#8E96A3"))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            alpha = 0.72f
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -360,30 +365,41 @@ class DynamicIslandOverlayService : AccessibilityService() {
         textStack.addView(eTitle)
         textStack.addView(eMeta)
 
-        val closeBtn = TextView(this).apply {
-            text = "×"
-            setTextColor(Color.parseColor("#B4BCC8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-            gravity = Gravity.CENTER
-            includeFontPadding = false
+        // Invisible 48dp circular click zone around the visible 28dp X badge
+        val closeHitArea = FrameLayout(this).apply {
+            contentDescription = "알림 닫기"
             isClickable = true
             isFocusable = false
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#1F2329"))
+            background = null
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+                marginEnd = -dp(8)
+                topMargin = -dp(8)
+                bottomMargin = -dp(8)
             }
-            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
             setOnClickListener {
                 queue.firstOrNull()?.let { removeNotification(it.key) }
             }
         }
+        val closeBtnVisual = TextView(this).apply {
+            text = "×"
+            setTextColor(Color.parseColor("#FFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#E53935"))
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER)
+        }
+        closeHitArea.addView(closeBtnVisual)
 
         headerRow.addView(eIcon)
         headerRow.addView(textStack)
-        headerRow.addView(closeBtn)
+        headerRow.addView(closeHitArea)
 
         val eBody = TextView(this).apply {
-            setTextColor(Color.parseColor("#DCE2EA"))
+            setTextColor(Color.parseColor("#FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setLineSpacing(dp(2).toFloat(), 1.0f)
             maxLines = cfg.maxTextLines
@@ -479,7 +495,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#000000"))
-                setStroke(dp(1), Color.parseColor("#242930"))
+                setStroke(dp(1), Color.parseColor("#FFFFFF"))
             }
             visibility = View.GONE
             elevation = dp(6).toFloat()
@@ -572,6 +588,12 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 startActivity(it)
             }
         }
+        // 리디렉션 후 알림 제거 (오버레이 큐 + 제거 가능한 일반 알림은 상태바에서도 제거)
+        queue.removeAll { it.key == item.key }
+        lastActionsSignature = null
+        if (!item.isMedia && !item.isTimer && !item.isCall && item.isClearable) {
+            runCatching { SpotNotificationListener.instance?.cancelNotification(item.key) }
+        }
         expanded = false
         refreshOverlay(animate = true)
     }
@@ -661,8 +683,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
 
         wrapper.visibility = View.VISIBLE
-        val notchEarPx = if (cfg.notchStyle) dp(12) else 0
-        val notchDropPx = if (cfg.notchStyle) dp(cfg.offsetYDp.coerceIn(0, 32)) else 0
+        // Concave ears only when collapsed in Notch Mode; expanded Notch turns into a rounded card flush at y=0!
+        val isNotchCollapsed = cfg.notchStyle && !expanded
+        val notchEarPx = if (isNotchCollapsed) dp(12) else 0
+        val notchDropPx = if (isNotchCollapsed) dp(cfg.offsetYDp.coerceIn(0, 32)) else 0
         pill.background = buildSolidBackground(cfg, expanded, item)
         pill.elevation = if (cfg.notchStyle) 0f else dp(6).toFloat()
         pill.setPadding(notchEarPx, 0, notchEarPx, 0)
@@ -771,7 +795,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 compactDelta > 10 -> dp(18)
                 else -> dp(14)
             }
-            val cardPadTop = if (cfg.notchStyle) maxOf(cardPadV + dp(6), dp(18)) + notchDropPx else cardPadV
+            val cardPadTop = cardPadV
             val bodyTopMargin = if (compactDelta < -8) dp(6) else dp(10)
             val actionsTopMargin = if (compactDelta < -8) dp(8) else dp(12)
             val btnHeightPx = dp((38 + (compactDelta * 0.25f).roundToInt()).coerceIn(34, 46))
@@ -797,8 +821,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
 
             val screenW = resources.displayMetrics.widthPixels
             val bodyW = ((screenW - dp(24)) * (cfg.maxWidthPct / 100f)).roundToInt().coerceAtLeast(dp(260))
-            val innerW = (bodyW - notchEarPx * 2).coerceAtLeast(dp(236))
-            targetW = if (cfg.notchStyle) innerW + notchEarPx * 2 else bodyW
+            val innerW = bodyW.coerceAtLeast(dp(236))
+            targetW = bodyW
 
             expandedCard?.measure(
                 View.MeasureSpec.makeMeasureSpec(innerW, View.MeasureSpec.EXACTLY),
@@ -814,7 +838,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         val shiftY = if (cfg.labBurnInShift && !expanded && !cfg.notchStyle) listOf(0, 0, 1, 0)[burnInStep] else 0
         params.x = dp(cfg.offsetXDp + shiftX)
         params.y = when {
-            cfg.notchStyle -> 0 // Always fused to top bezel; offsetYDp applied internally as notchDropPx!
+            cfg.notchStyle -> 0 // Always flush to top edge (both collapsed notch and rounded expanded card!)
             expanded -> maxOf(dp(cfg.offsetYDp), dp(12))
             else -> dp(cfg.offsetYDp + shiftY)
         }
@@ -895,8 +919,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 val glyph = resolveMediaGlyph(action.title, idx, buttonsToShow.size, isPreview)
                 val isCenter = glyph == MediaGlyph.PLAY || glyph == MediaGlyph.PAUSE
                 val sizePx = if (isCenter) maxOf(btnHeightPx + dp(6), dp(46)) else maxOf(btnHeightPx + dp(2), dp(42))
-                val iconColor = if (isCenter) Color.parseColor("#0B1520") else Color.parseColor("#F2F4F7")
-                val bgColor = if (isCenter) Color.parseColor("#5B9FD3") else Color.parseColor("#1F2329")
+                val iconColor = if (isCenter) Color.parseColor("#FFFFFF") else Color.parseColor("#FFFFFF")
+                val bgColor = if (isCenter) Color.parseColor("#1E88E5") else Color.parseColor("#000000")
 
                 val btn = FrameLayout(this).apply {
                     contentDescription = action.title
@@ -905,6 +929,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
                         setColor(bgColor)
+                        if (!isCenter) setStroke(dp(1), Color.parseColor("#FFFFFF"))
                     }
                     layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
                         if (idx > 0) marginStart = dp(18)
@@ -943,7 +968,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
             val isPrimary = idx == buttonsToShow.lastIndex && action.title != "닫기"
             val btn = TextView(this).apply {
                 text = action.title
-                setTextColor(if (isPrimary) Color.parseColor("#0B1520") else Color.parseColor("#F2F4F7"))
+                setTextColor(if (isPrimary) Color.parseColor("#FFFFFF") else Color.parseColor("#FFFFFF"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 gravity = Gravity.CENTER
@@ -957,10 +982,14 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = (btnHeightPx / 2f)
-                    setColor(
-                        if (isPrimary) Color.parseColor("#5B9FD3")
-                        else Color.parseColor("#1F2329"),
-                    )
+                    if (isPrimary) {
+                        setColor(Color.parseColor("#1E88E5"))
+                    } else if (isDismissLabel) {
+                        setColor(Color.parseColor("#E53935"))
+                    } else {
+                        setColor(Color.parseColor("#000000"))
+                        setStroke(dp(1), Color.parseColor("#FFFFFF"))
+                    }
                 }
                 layoutParams = LinearLayout.LayoutParams(0, btnHeightPx, 1f).apply {
                     if (idx > 0) marginStart = dp(8)
@@ -1128,19 +1157,19 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
     }
 
-    /** 그라데이션 없는 순수 플랫 배경 (노치 모드 시 상단 베젤과 이어지는 오목 숄더 이어 적용) */
+    /** 그라데이션 없는 순수 플랫 배경 (노치 축소 시 오목 이어 / 확장 시 전체 둥근 테두리) */
     private fun buildSolidBackground(cfg: SpotConfig, isExpanded: Boolean, item: SpotPayload?): Drawable {
         val bgColor = when (cfg.colorMode) {
             "app" -> item?.accentColor ?: Color.parseColor("#000000")
-            "auto" -> if (item != null && item.isMedia) Color.parseColor("#0F1D15") else Color.parseColor("#000000")
-            else -> if (cfg.defaultColor == Color.parseColor("#090A0C")) Color.BLACK else cfg.defaultColor
+            "auto" -> if (item != null && item.isMedia) Color.parseColor("#E53935") else Color.parseColor("#000000")
+            else -> Color.BLACK
         }
         val maxRadius = if (isExpanded) dp(30) else dp(24)
         val radius = maxRadius * (cfg.cornerRadiusPct / 100f)
-        if (cfg.notchStyle) {
+        if (cfg.notchStyle && !isExpanded) {
             return NotchBezelDrawable(
                 fillColor = bgColor,
-                strokeColor = Color.parseColor("#1D2127"),
+                strokeColor = Color.parseColor("#FFFFFF"),
                 strokeWidthPx = dp(1).toFloat(),
                 earRadiusPx = dp(12).toFloat(),
                 bottomRadiusPx = radius,
@@ -1149,7 +1178,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(bgColor)
-            setStroke(dp(1), Color.parseColor("#1D2127"))
+            setStroke(dp(1), Color.parseColor("#FFFFFF"))
             cornerRadius = radius
         }
     }
@@ -1261,7 +1290,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(hexColor) }
         canvas.drawCircle(size / 2f, size / 2f, size / 2f, bgPaint)
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0B1520")
+            color = if (hexColor.equals("#FBC02D", ignoreCase = true)) Color.BLACK else Color.WHITE
             textSize = 44f
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)

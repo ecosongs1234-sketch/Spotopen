@@ -55,27 +55,27 @@ export function resolveIslandSurfaceColor(
   notification: SpotNotification | null,
 ): string {
   if (!notification || settings.colorMode === 'default') {
-    return settings.defaultColor || '#090A0C';
+    return settings.defaultColor || '#000000';
   }
   if (settings.colorMode === 'app') {
     const app = settings.apps.find((a) => a.id === notification.appId);
     return app?.customColor || notification.accentColor;
   }
-  // 'auto': subtle tinted dark solid derived from category without gradients
+  // 'auto': strict primary solid colors (black, red, yellow, blue)
   switch (notification.category) {
     case 'music':
-      return '#13221A';
+      return '#E53935';
     case 'timer':
-      return '#151D2B';
+      return '#1E88E5';
     case 'nav':
-      return '#13202A';
+      return '#1E88E5';
     case 'charging':
-      return '#14231A';
+      return '#FBC02D';
     case 'call':
-      return '#14241C';
+      return '#1E88E5';
     case 'message':
     default:
-      return '#1E1D15';
+      return '#000000';
   }
 }
 

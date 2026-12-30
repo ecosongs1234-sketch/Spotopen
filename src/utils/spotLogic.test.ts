@@ -60,10 +60,10 @@ test('filterVisibleNotifications respects master switch, recent mode, and revers
 
 test('resolveIslandSurfaceColor supports default, auto, and app modes with solid colors', () => {
   const music = DEMO_NOTIFICATIONS.find((n) => n.category === 'music')!;
-  assert.equal(resolveIslandSurfaceColor({ ...DEFAULT_SETTINGS, colorMode: 'default' }, music), '#090A0C');
-  assert.equal(resolveIslandSurfaceColor({ ...DEFAULT_SETTINGS, colorMode: 'app' }, music), '#3BA56A');
+  assert.equal(resolveIslandSurfaceColor({ ...DEFAULT_SETTINGS, colorMode: 'default' }, music), '#000000');
+  assert.equal(resolveIslandSurfaceColor({ ...DEFAULT_SETTINGS, colorMode: 'app' }, music), '#E53935');
   const autoColor = resolveIslandSurfaceColor({ ...DEFAULT_SETTINGS, colorMode: 'auto' }, music);
-  assert.match(autoColor, /^#[0-9A-Fa-f]{6}$/);
+  assert.equal(autoColor, '#E53935');
 });
 
 test('resetPositionSettings restores calibrated Galaxy S23+ coordinates', () => {

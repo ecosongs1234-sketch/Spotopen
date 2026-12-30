@@ -5,23 +5,20 @@
   :root {
     --font-sans: "DM Sans", "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: "JetBrains Mono", monospace;
-    --canvas: #111316;
-    --surface: #1A1D21;
-    --surface-raised: #22262C;
-    --border: #2A2F36;
-    --text-primary: #F2F4F7;
-    --text-secondary: #9AA3AE;
-    --accent: #5B9FD3;
-    --accent-hover: #72B0DE;
-    --accent-ink: #0B1520;
-    --danger: #D95C5C;
+    --canvas: #000000;
+    --surface: #000000;
+    --border: #FFFFFF;
+    --text-primary: #FFFFFF;
+    --primary-red: #E53935;
+    --primary-yellow: #FBC02D;
+    --primary-blue: #1E88E5;
   }
 
   html,
   body {
     font-family: var(--font-sans);
-    background-color: var(--canvas);
-    color: var(--text-primary);
+    background-color: #000000;
+    color: #FFFFFF;
     overflow-x: hidden;
   }
 
@@ -30,47 +27,46 @@
   }
 }
 
-/* Flat solid custom range slider — zero gradients */
+/* Flat solid custom range slider — strictly black, white, primary blue */
 input[type="range"].flat-slider {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
   height: 4px;
   border-radius: 9999px;
-  background-color: #2F353E;
+  background-color: #FFFFFF;
   outline: none;
   cursor: pointer;
 }
 
 input[type="range"].flat-slider:focus-visible {
-  box-shadow: 0 0 0 2px #111316, 0 0 0 4px #5B9FD3;
+  box-shadow: 0 0 0 2px #000000, 0 0 0 4px #1E88E5;
 }
 
 input[type="range"].flat-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 9999px;
-  background-color: #5B9FD3;
-  border: 2px solid #1A1D21;
+  background-color: #1E88E5;
+  border: 2px solid #FFFFFF;
   cursor: pointer;
-  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 input[type="range"].flat-slider::-webkit-slider-thumb:hover {
   transform: scale(1.12);
-  background-color: #72B0DE;
 }
 
 input[type="range"].flat-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   border-radius: 9999px;
-  background-color: #5B9FD3;
-  border: 2px solid #1A1D21;
+  background-color: #1E88E5;
+  border: 2px solid #FFFFFF;
   cursor: pointer;
-  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes eq-bounce {
@@ -109,21 +105,16 @@ input[type="range"].flat-slider::-moz-range-thumb {
   }
 }
 
-/* Subtle custom scrollbar matching matte dark slate */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #111316;
+  background: #000000;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #2F353E;
+  background: #FFFFFF;
   border-radius: 3px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #3E4652;
 }
