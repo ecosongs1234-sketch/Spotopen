@@ -2,24 +2,56 @@ package com.spotopen.s23.service
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.Icon
+import android.os.Build
 import android.os.PowerManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.spotopen.s23.data.SpotPrefs
 
+data class SpotAction(
+    val title: String,
+    val intent: PendingIntent?,
+)
+
 data class SpotPayload(
     val key: String,
     val packageName: String,
+    val appName: String,
     val title: String,
     val text: String,
+    val timeLabel: String,
     val isSensitive: Boolean,
-    val isMediaOrTimer: Boolean,
+    val isMedia: Boolean,
+    val isTimer: Boolean,
+    val isCall: Boolean,
+    val largeIcon: Bitmap?,
+    val appIcon: Bitmap?,
+    val contentIntent: PendingIntent?,
+    val actions: List<SpotAction>,
+    val accentColor: Int,
+    val isClearable: Boolean,
 )
 
 class SpotNotificationListener : NotificationListenerService() {
 
     private val otpRegex = Regex("""\b\d{4,8}\b""")
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        instance = this
+    }
+
+    override fun onListenerDisconnected() {
+        instance = null
+        super.onListenerDisconnected()
+    }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
@@ -39,34 +71,78 @@ class SpotNotificationListener : NotificationListenerService() {
 
         val notification = sbn.notification ?: return
         val extras = notification.extras ?: return
-        val isMedia = notification.category == Notification.CATEGORY_TRANSPORT
-        val isTimer = notification.category == Notification.CATEGORY_ALARM ||
-            notification.category == Notification.CATEGORY_STOPWATCH
-        val isCall = notification.category == Notification.CATEGORY_CALL
+
+        val category = notification.category
+        val isMedia = category == Notification.CATEGORY_TRANSPORT ||
+            extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
+        val isTimer = category == Notification.CATEGORY_ALARM ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && category == Notification.CATEGORY_STOPWATCH)
+        val isCall = category == Notification.CATEGORY_CALL
 
         // 제거할 수 없는 상주 알림 필터 (음악·타이머·통화 제외)
         if (cfg.ignorePersistent && !sbn.isClearable && !isMedia && !isTimer && !isCall) return
 
         val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val rawText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val rawText = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
         if (rawTitle.isBlank() && rawText.isBlank()) return
+
+        val appName = runCatching {
+            val info = packageManager.getApplicationInfo(sbn.packageName, 0)
+            packageManager.getApplicationLabel(info).toString()
+        }.getOrDefault(sbn.packageName.substringAfterLast('.'))
 
         val sensitive = notification.visibility == Notification.VISIBILITY_SECRET ||
             rawText.contains("인증번호") ||
             rawText.contains("OTP", ignoreCase = true) ||
             (rawText.contains("인증") && otpRegex.containsMatchIn(rawText))
 
-        val displayTitle = if (cfg.hideSensitiveContent && sensitive) "보안 알림" else rawTitle
+        val displayTitle = if (cfg.hideSensitiveContent && sensitive) appName else rawTitle
         val displayText = if (cfg.hideSensitiveContent && sensitive) "민감한 콘텐츠 숨김" else rawText
+
+        val appIconBitmap = runCatching {
+            drawableToBitmap(packageManager.getApplicationIcon(sbn.packageName), 96)
+        }.getOrNull()
+
+        val largeIconBitmap = if (cfg.hideSensitiveContent && sensitive) {
+            null
+        } else {
+            extractLargeIcon(notification)
+        }
+
+        val actions = notification.actions
+            ?.take(3)
+            ?.mapNotNull { action ->
+                val label = action.title?.toString()?.trim().orEmpty()
+                if (label.isEmpty()) null else SpotAction(label, action.actionIntent)
+            }
+            .orEmpty()
+
+        val timeFormat = android.text.format.DateFormat.format("HH:mm", sbn.postTime).toString()
+        val accent = if (notification.color != Notification.COLOR_DEFAULT) {
+            notification.color or 0xFF000000.toInt()
+        } else {
+            0xFF5B9FD3.toInt()
+        }
 
         DynamicIslandOverlayService.instance?.pushNotification(
             SpotPayload(
                 key = sbn.key,
                 packageName = sbn.packageName,
+                appName = appName,
                 title = displayTitle,
                 text = displayText,
+                timeLabel = timeFormat,
                 isSensitive = sensitive,
-                isMediaOrTimer = isMedia || isTimer || isCall,
+                isMedia = isMedia,
+                isTimer = isTimer,
+                isCall = isCall,
+                largeIcon = largeIconBitmap,
+                appIcon = appIconBitmap,
+                contentIntent = notification.contentIntent,
+                actions = actions,
+                accentColor = accent,
+                isClearable = sbn.isClearable,
             )
         )
     }
@@ -74,5 +150,29 @@ class SpotNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
         DynamicIslandOverlayService.instance?.removeNotification(sbn.key)
+    }
+
+    private fun extractLargeIcon(notification: Notification): Bitmap? {
+        return runCatching {
+            val icon: Icon? = notification.getLargeIcon()
+            val drawable: Drawable? = icon?.loadDrawable(this)
+            drawable?.let { drawableToBitmap(it, 128) }
+        }.getOrNull()
+    }
+
+    private fun drawableToBitmap(drawable: Drawable, sizePx: Int): Bitmap {
+        if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            return Bitmap.createScaledBitmap(drawable.bitmap, sizePx, sizePx, true)
+        }
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        drawable.setBounds(0, 0, sizePx, sizePx)
+        drawable.draw(canvas)
+        return bmp
+    }
+
+    companion object {
+        @Volatile
+        var instance: SpotNotificationListener? = null
     }
 }

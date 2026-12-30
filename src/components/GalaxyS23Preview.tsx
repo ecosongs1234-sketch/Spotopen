@@ -141,6 +141,16 @@ export function GalaxyS23Preview({
         }`}
       >
         <div className="relative h-full w-full overflow-hidden rounded-[28px] bg-[#14171B] flex flex-col">
+          {/* Physical front camera punch-hole */}
+          {!isLandscape && (
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute left-1/2 top-[16px] z-30 -translate-x-1/2 h-[14px] w-[14px] rounded-full bg-[#050607] border border-[#1E2228] transition-opacity ${durationClass} ${
+                expanded && activeNotification ? 'opacity-0' : 'opacity-100'
+              }`}
+            />
+          )}
+
           {/* Status bar */}
           <div
             className={`relative z-10 flex items-center justify-between px-4 pt-3 text-[11px] font-medium text-[#E5E9EF] tabular-nums transition-opacity ${durationClass}`}
@@ -157,14 +167,6 @@ export function GalaxyS23Preview({
             >
               20:38
             </span>
-
-            {/* Physical front camera punch-hole */}
-            {!isLandscape && (
-              <span
-                aria-hidden="true"
-                className="absolute left-1/2 top-[13px] -translate-x-1/2 h-[14px] w-[14px] rounded-full bg-[#050607] border border-[#1E2228]"
-              />
-            )}
 
             <div
               className={`flex items-center gap-1 transition-all ${durationClass}`}
@@ -193,7 +195,7 @@ export function GalaxyS23Preview({
               }}
             >
               <div
-                className="flex items-center gap-1.5 transition-transform"
+                className="relative flex items-center justify-center transition-transform"
                 style={{
                   transform: `translateX(${isLandscape && settings.landscapeAtCamera ? 0 : dims.offsetXPx}px)`,
                 }}
@@ -225,35 +227,45 @@ export function GalaxyS23Preview({
                       className="block h-[26px] w-full cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9FD3]"
                     />
                   ) : !expanded ? (
-                    /* Collapsed pill */
+                    /* Collapsed dynamicSpot 3-zone pill flanking the S23+ punch-hole */
                     <button
                       type="button"
                       aria-label="팝업 확장"
                       onClick={onToggleExpand}
-                      className="w-full h-full flex items-center justify-between gap-1.5 px-2.5 py-1.5 min-h-[30px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9FD3] rounded-[inherit]"
+                      className="w-full h-full flex items-center justify-between px-2 py-1 min-h-[30px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9FD3] rounded-[inherit]"
                     >
-                      <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
+                        style={{ backgroundColor: `${activeNotification.accentColor}26` }}
+                      >
                         {settings.iconSource === 'small_icon' ? (
-                          <Bell className="w-3.5 h-3.5 shrink-0 text-[#5B9FD3]" aria-hidden="true" />
+                          <Bell className="w-3 h-3 text-[#5B9FD3]" aria-hidden="true" />
                         ) : (
                           renderCategoryIcon(activeNotification.category, activeNotification.accentColor)
                         )}
-                        <span className="truncate text-[11px] font-medium text-[#F2F4F7]">
-                          {formatted?.title}
-                        </span>
-                      </div>
+                      </span>
+
+                      {/* Center gap reserved for Galaxy S23+ punch-hole camera */}
+                      <span className="flex-1 min-w-[26px]" aria-hidden="true" />
+
                       {activeNotification.category === 'music' && settings.showVisualizer ? (
-                        <div className="flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
+                        <div className="flex items-end gap-[2px] h-3 shrink-0 pr-0.5" aria-hidden="true">
                           <span className={`w-[2.5px] rounded-sm bg-[#3BA56A] ${isPlayingMusic ? 'eq-bar h-3' : 'h-1.5'}`} />
                           <span className={`w-[2.5px] rounded-sm bg-[#3BA56A] ${isPlayingMusic ? 'eq-bar h-3' : 'h-2'}`} />
                           <span className={`w-[2.5px] rounded-sm bg-[#3BA56A] ${isPlayingMusic ? 'eq-bar h-3' : 'h-1'}`} />
                           <span className={`w-[2.5px] rounded-sm bg-[#3BA56A] ${isPlayingMusic ? 'eq-bar h-3' : 'h-2'}`} />
                         </div>
-                      ) : activeNotification.meta ? (
-                        <span className="font-mono text-[10px] text-[#9AA3AE] tabular-nums shrink-0">
-                          {activeNotification.category === 'timer' ? '12:40' : ''}
+                      ) : activeNotification.category === 'timer' ? (
+                        <span className="font-mono text-[10px] font-medium text-[#5B9FD3] tabular-nums shrink-0 pr-0.5">
+                          12:40
                         </span>
-                      ) : null}
+                      ) : (
+                        <span
+                          className="h-2 w-2 rounded-full shrink-0 mr-1"
+                          style={{ backgroundColor: activeNotification.accentColor }}
+                          aria-hidden="true"
+                        />
+                      )}
                     </button>
                   ) : (
                     /* Expanded card */
@@ -380,8 +392,13 @@ export function GalaxyS23Preview({
                     type="button"
                     aria-label={`두 번째 알림 보기: ${secondaryNotification.title}`}
                     onClick={onCycleNext}
-                    className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full border border-[#2A2F36] cursor-pointer"
-                    style={{ backgroundColor: surfaceColor }}
+                    className="absolute left-[calc(100%+6px)] flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full border border-[#2A2F36] cursor-pointer"
+                    style={{
+                      backgroundColor:
+                        settings.colorMode === 'default' && settings.defaultColor === '#090A0C'
+                          ? '#000000'
+                          : surfaceColor,
+                    }}
                   >
                     {renderCategoryIcon(secondaryNotification.category, secondaryNotification.accentColor)}
                   </button>
