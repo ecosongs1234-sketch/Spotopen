@@ -84,6 +84,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
     private var burnInTask: Runnable? = null
     private var burnInStep = 0
     private var lastActionsSignature: String? = null
+    private var previewMusicPlaying = true
 
     private var currentW = 0
     private var currentH = 0
@@ -661,10 +662,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
 
         wrapper.visibility = View.VISIBLE
         val notchEarPx = if (cfg.notchStyle) dp(12) else 0
+        val notchDropPx = if (cfg.notchStyle) dp(cfg.offsetYDp.coerceIn(0, 32)) else 0
         pill.background = buildSolidBackground(cfg, expanded, item)
         pill.elevation = if (cfg.notchStyle) 0f else dp(6).toFloat()
         pill.setPadding(notchEarPx, 0, notchEarPx, 0)
-        collapsedRow?.setPadding(dp(7), if (cfg.notchStyle) dp(6) else 0, dp(7), 0)
         applyDisplayCutoutMode(params)
 
         // 실험실: 대기 중(알림 없음)일 때 상단 터치가 아래 앱으로 통과되도록 설정
@@ -697,8 +698,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
             collapsedRow?.visibility = View.GONE
             expandedCard?.visibility = View.GONE
             targetW = dp((38 + (cfg.widthDeltaDp * 0.4f).roundToInt()).coerceIn(28, 120)) + notchEarPx * 2
-            targetH = dp((28 + (cfg.heightDeltaDp * 0.6f).roundToInt()).coerceIn(20, 62)) +
-                (if (cfg.notchStyle) dp(6) else 0)
+            val idleH = dp((28 + (cfg.heightDeltaDp * 0.5f).roundToInt()).coerceIn(24, 58))
+            targetH = idleH + notchDropPx + (if (cfg.notchStyle) dp(6) else 0)
         } else if (!expanded) {
             // Collapsed dynamicSpot pill wrapping symmetrically around the Galaxy S23+ camera hole!
             expandedCard?.visibility = View.GONE
@@ -736,13 +737,24 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 }
             }
 
-            // Default width 132dp cleanly flanks the ~26dp Galaxy S23+ center camera hole!
-            val baseCollapsedW = if (item.isTimer) 148 else 132
-            targetW = dp((baseCollapsedW + (cfg.widthDeltaDp * 0.45f).roundToInt()).coerceIn(104, 240)) + notchEarPx * 2
-            targetH = dp((36 + (cfg.heightDeltaDp * 0.6f).roundToInt()).coerceIn(24, 68)) +
-                (if (cfg.notchStyle) dp(6) else 0)
-            // Keep collapsed icon proportional so it never gets squished at low height settings
-            val iconSize = (targetH - dp(if (cfg.notchStyle) 14 else 10)).coerceIn(dp(16), dp(22))
+            // Generous clearance from concave notch walls and bottom edge even when height is reduced
+            val contentH = dp((36 + (cfg.heightDeltaDp * 0.55f).roundToInt()).coerceIn(if (cfg.notchStyle) 30 else 26, 62))
+            val padTop = if (cfg.notchStyle) notchDropPx + dp(5) else dp(3)
+            val padBottom = if (cfg.notchStyle) dp(5) else dp(3)
+            val padH = if (cfg.notchStyle) dp(12) else dp(8)
+            collapsedRow?.setPadding(padH, padTop, padH, padBottom)
+
+            val baseCollapsedW = when {
+                item.isTimer && cfg.notchStyle -> 160
+                item.isTimer -> 148
+                cfg.notchStyle -> 144
+                else -> 132
+            }
+            targetW = dp((baseCollapsedW + (cfg.widthDeltaDp * 0.45f).roundToInt()).coerceIn(112, 250)) + notchEarPx * 2
+            targetH = contentH + padTop + padBottom - dp(if (cfg.notchStyle) 2 else 6)
+
+            // Keep collapsed icon proportional with safe margin away from the notch border
+            val iconSize = (contentH - dp(12)).coerceIn(dp(16), dp(22))
             collapsedIcon?.layoutParams = (collapsedIcon?.layoutParams as LinearLayout.LayoutParams).apply {
                 width = iconSize
                 height = iconSize
@@ -759,7 +771,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 compactDelta > 10 -> dp(18)
                 else -> dp(14)
             }
-            val cardPadTop = if (cfg.notchStyle) maxOf(cardPadV + dp(6), dp(20)) else cardPadV
+            val cardPadTop = if (cfg.notchStyle) maxOf(cardPadV + dp(6), dp(18)) + notchDropPx else cardPadV
             val bodyTopMargin = if (compactDelta < -8) dp(6) else dp(10)
             val actionsTopMargin = if (compactDelta < -8) dp(8) else dp(12)
             val btnHeightPx = dp((38 + (compactDelta * 0.25f).roundToInt()).coerceIn(34, 46))
@@ -802,7 +814,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         val shiftY = if (cfg.labBurnInShift && !expanded && !cfg.notchStyle) listOf(0, 0, 1, 0)[burnInStep] else 0
         params.x = dp(cfg.offsetXDp + shiftX)
         params.y = when {
-            cfg.notchStyle -> 0
+            cfg.notchStyle -> 0 // Always fused to top bezel; offsetYDp applied internally as notchDropPx!
             expanded -> maxOf(dp(cfg.offsetYDp), dp(12))
             else -> dp(cfg.offsetYDp + shiftY)
         }
@@ -829,6 +841,26 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
     }
 
+    private enum class MediaGlyph { PREV, PLAY, PAUSE, NEXT }
+
+    private fun resolveMediaGlyph(title: String, idx: Int, total: Int, isPreview: Boolean): MediaGlyph {
+        val l = title.lowercase()
+        return when {
+            l.contains("prev") || l.contains("이전") || l.contains("rewind") || l.contains("되감") -> MediaGlyph.PREV
+            l.contains("pause") || l.contains("일시정지") || l.contains("정지") || l.contains("stop") -> {
+                if (isPreview && !previewMusicPlaying) MediaGlyph.PLAY else MediaGlyph.PAUSE
+            }
+            l.contains("play") || l.contains("재생") -> {
+                if (isPreview && previewMusicPlaying) MediaGlyph.PAUSE else MediaGlyph.PLAY
+            }
+            l.contains("next") || l.contains("다음") || l.contains("skip") || l.contains("forward") -> MediaGlyph.NEXT
+            total == 3 && idx == 0 -> MediaGlyph.PREV
+            total == 3 && idx == 1 -> MediaGlyph.PAUSE
+            total == 3 && idx == 2 -> MediaGlyph.NEXT
+            else -> MediaGlyph.PLAY
+        }
+    }
+
     private fun rebuildActionButtons(item: SpotPayload, cfg: SpotConfig, btnHeightPx: Int) {
         val row = expandedActionsRow ?: return
         if (!cfg.showBackgroundActions) {
@@ -847,13 +879,64 @@ class DynamicIslandOverlayService : AccessibilityService() {
             )
         }
 
-        val signature = "${item.key}|$btnHeightPx|${buttonsToShow.joinToString(",") { "${it.title}:${System.identityHashCode(it.intent)}" }}"
+        val isPreview = item.key.startsWith("preview-")
+        val useMediaIcons = item.isMedia && item.actions.isNotEmpty()
+        val signature = "${item.key}|$useMediaIcons|$previewMusicPlaying|$btnHeightPx|${buttonsToShow.joinToString(",") { "${it.title}:${System.identityHashCode(it.intent)}" }}"
         if (signature == lastActionsSignature && row.childCount == buttonsToShow.size) {
             return
         }
         lastActionsSignature = signature
         row.removeAllViews()
 
+        if (useMediaIcons) {
+            // Flat circular vector playback controls (|<, ▶/||, >|) instead of text labels!
+            row.gravity = Gravity.CENTER
+            buttonsToShow.forEachIndexed { idx, action ->
+                val glyph = resolveMediaGlyph(action.title, idx, buttonsToShow.size, isPreview)
+                val isCenter = glyph == MediaGlyph.PLAY || glyph == MediaGlyph.PAUSE
+                val sizePx = if (isCenter) maxOf(btnHeightPx + dp(6), dp(46)) else maxOf(btnHeightPx + dp(2), dp(42))
+                val iconColor = if (isCenter) Color.parseColor("#0B1520") else Color.parseColor("#F2F4F7")
+                val bgColor = if (isCenter) Color.parseColor("#5B9FD3") else Color.parseColor("#1F2329")
+
+                val btn = FrameLayout(this).apply {
+                    contentDescription = action.title
+                    isClickable = true
+                    isFocusable = false
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(bgColor)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
+                        if (idx > 0) marginStart = dp(18)
+                    }
+                    val iconView = ImageView(this@DynamicIslandOverlayService).apply {
+                        setImageDrawable(MediaGlyphDrawable(glyph, iconColor))
+                        layoutParams = FrameLayout.LayoutParams(
+                            if (isCenter) dp(22) else dp(20),
+                            if (isCenter) dp(22) else dp(20),
+                            Gravity.CENTER,
+                        )
+                    }
+                    addView(iconView)
+                    setOnClickListener {
+                        if (action.intent != null) {
+                            sendPendingIntent(action.intent)
+                            // Keep expanded music card open so user can skip/toggle effortlessly
+                        } else if (isPreview && isCenter) {
+                            previewMusicPlaying = !previewMusicPlaying
+                            lastActionsSignature = null
+                            refreshOverlay(animate = false)
+                        } else if (!isPreview) {
+                            openActiveNotification()
+                        }
+                    }
+                }
+                row.addView(btn)
+            }
+            return
+        }
+
+        row.gravity = Gravity.CENTER_VERTICAL
         buttonsToShow.forEachIndexed { idx, action ->
             val labelLower = action.title.lowercase()
             val isDismissLabel = labelLower == "닫기" || labelLower == "삭제" || labelLower == "delete" || labelLower == "dismiss"
@@ -904,6 +987,78 @@ class DynamicIslandOverlayService : AccessibilityService() {
             }
             row.addView(btn)
         }
+    }
+
+    /** 그라데이션 없는 순수 플랫 벡터 미디어 컨트롤 아이콘 Drawable */
+    private class MediaGlyphDrawable(
+        private val glyph: MediaGlyph,
+        color: Int,
+    ) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            this.color = color
+        }
+        private val path = Path()
+        private val rect = RectF()
+
+        override fun draw(canvas: Canvas) {
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            if (w <= 0f || h <= 0f) return
+            when (glyph) {
+                MediaGlyph.PREV -> {
+                    // Left bar
+                    rect.set(w * 0.16f, h * 0.18f, w * 0.28f, h * 0.82f)
+                    canvas.drawRoundRect(rect, w * 0.04f, w * 0.04f, paint)
+                    // Left-pointing triangle
+                    path.reset()
+                    path.moveTo(w * 0.82f, h * 0.19f)
+                    path.lineTo(w * 0.34f, h * 0.50f)
+                    path.lineTo(w * 0.82f, h * 0.81f)
+                    path.close()
+                    canvas.drawPath(path, paint)
+                }
+                MediaGlyph.NEXT -> {
+                    // Right-pointing triangle
+                    path.reset()
+                    path.moveTo(w * 0.18f, h * 0.19f)
+                    path.lineTo(w * 0.66f, h * 0.50f)
+                    path.lineTo(w * 0.18f, h * 0.81f)
+                    path.close()
+                    canvas.drawPath(path, paint)
+                    // Right bar
+                    rect.set(w * 0.72f, h * 0.18f, w * 0.84f, h * 0.82f)
+                    canvas.drawRoundRect(rect, w * 0.04f, w * 0.04f, paint)
+                }
+                MediaGlyph.PLAY -> {
+                    // Optically centered right-pointing play triangle
+                    path.reset()
+                    path.moveTo(w * 0.28f, h * 0.16f)
+                    path.lineTo(w * 0.84f, h * 0.50f)
+                    path.lineTo(w * 0.28f, h * 0.84f)
+                    path.close()
+                    canvas.drawPath(path, paint)
+                }
+                MediaGlyph.PAUSE -> {
+                    val r = w * 0.05f
+                    rect.set(w * 0.23f, h * 0.18f, w * 0.42f, h * 0.82f)
+                    canvas.drawRoundRect(rect, r, r, paint)
+                    rect.set(w * 0.58f, h * 0.18f, w * 0.77f, h * 0.82f)
+                    canvas.drawRoundRect(rect, r, r, paint)
+                }
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            paint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
     private fun animatePillSize(targetW: Int, targetH: Int, fast: Boolean) {

@@ -131,13 +131,30 @@ class SpotNotificationListener : NotificationListenerService() {
             extractLargeIcon(notification)
         }
 
-        val actions = notification.actions
-            ?.take(3)
+        val rawActions = notification.actions
             ?.mapNotNull { action ->
                 val label = action.title?.toString()?.trim().orEmpty()
                 if (label.isEmpty()) null else SpotAction(label, action.actionIntent)
             }
             .orEmpty()
+
+        val actions = if (isMedia && rawActions.size > 3) {
+            val prev = rawActions.firstOrNull { a ->
+                val l = a.title.lowercase()
+                l.contains("prev") || l.contains("이전") || l.contains("rewind") || l.contains("되감")
+            }
+            val toggle = rawActions.firstOrNull { a ->
+                val l = a.title.lowercase()
+                l.contains("pause") || l.contains("play") || l.contains("일시정지") || l.contains("재생") || l.contains("정지")
+            }
+            val next = rawActions.firstOrNull { a ->
+                val l = a.title.lowercase()
+                l.contains("next") || l.contains("다음") || l.contains("skip") || l.contains("forward")
+            }
+            listOfNotNull(prev, toggle, next).ifEmpty { rawActions.take(3) }
+        } else {
+            rawActions.take(3)
+        }
 
         val timeFormat = android.text.format.DateFormat.format("HH:mm", sbn.postTime).toString()
         val accent = if (notification.color != Notification.COLOR_DEFAULT) {

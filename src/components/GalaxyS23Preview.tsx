@@ -111,8 +111,12 @@ export function GalaxyS23Preview({
       : surfaceColor;
   const isNotchFlush = settings.notchStyle && !isLandscape;
   const earSize = 12;
-  const collapsedHeightPx = Math.max(24, dims.heightPx + (isNotchFlush ? 8 : 0));
-  const expandedMinHeightPx = Math.max(96, dims.heightPx + (isNotchFlush ? 8 : 0));
+  const notchDropPx = isNotchFlush ? Math.min(28, Math.max(0, settings.offsetY)) : 0;
+  const collapsedContentH = Math.max(isNotchFlush ? 28 : 24, dims.heightPx);
+  const collapsedHeightPx = isNotchFlush
+    ? notchDropPx + collapsedContentH + 8
+    : collapsedContentH;
+  const expandedMinHeightPx = Math.max(96, dims.heightPx + (isNotchFlush ? notchDropPx + 8 : 0));
 
   return (
     <section
@@ -287,11 +291,18 @@ export function GalaxyS23Preview({
                       type="button"
                       aria-label="팝업 확장"
                       onClick={onToggleExpand}
-                      style={{ paddingTop: isNotchFlush ? '8px' : undefined }}
+                      style={{
+                        paddingTop: isNotchFlush ? `${notchDropPx + 4}px` : undefined,
+                        paddingBottom: isNotchFlush ? '5px' : undefined,
+                        paddingLeft: isNotchFlush ? '11px' : undefined,
+                        paddingRight: isNotchFlush ? '11px' : undefined,
+                      }}
                       className="w-full h-full flex items-center justify-between px-2 py-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9FD3] rounded-[inherit]"
                     >
                       <span
-                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
+                        className={`flex shrink-0 items-center justify-center rounded-full ${
+                          dims.heightPx <= 28 ? 'h-4 w-4' : 'h-5 w-5'
+                        }`}
                         style={{ backgroundColor: `${activeNotification.accentColor}26` }}
                       >
                         {settings.iconSource === 'small_icon' ? (
@@ -302,7 +313,7 @@ export function GalaxyS23Preview({
                       </span>
 
                       {/* Center gap reserved for Galaxy S23+ punch-hole camera */}
-                      <span className="flex-1 min-w-[26px]" aria-hidden="true" />
+                      <span className="flex-1 min-w-[24px]" aria-hidden="true" />
 
                       {activeNotification.category === 'music' && settings.showVisualizer ? (
                         <div className="flex items-end gap-[2px] h-3 shrink-0 pr-0.5" aria-hidden="true">
@@ -317,7 +328,7 @@ export function GalaxyS23Preview({
                         </span>
                       ) : (
                         <span
-                          className="h-2 w-2 rounded-full shrink-0 mr-1"
+                          className="h-2 w-2 rounded-full shrink-0 mr-0.5"
                           style={{ backgroundColor: activeNotification.accentColor }}
                           aria-hidden="true"
                         />
@@ -327,7 +338,7 @@ export function GalaxyS23Preview({
                     /* Expanded card */
                     <div
                       className="flex flex-col gap-2.5 px-3.5 py-3"
-                      style={{ paddingTop: isNotchFlush ? '16px' : undefined }}
+                      style={{ paddingTop: isNotchFlush ? `${notchDropPx + 14}px` : undefined }}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <button

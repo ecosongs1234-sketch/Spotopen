@@ -514,7 +514,7 @@ export function SettingsPanels({
           <StepperSlider
             id="offset-y"
             label="팝업 세로 위치"
-            subtitle={settings.notchStyle ? '노치 모드에서는 상단 0px에 고정됩니다.' : undefined}
+            subtitle={settings.notchStyle ? '노치 모드에서는 상단 베젤에 붙은 채 내부 위치가 내려갑니다.' : undefined}
             value={settings.offsetY}
             min={0}
             max={64}

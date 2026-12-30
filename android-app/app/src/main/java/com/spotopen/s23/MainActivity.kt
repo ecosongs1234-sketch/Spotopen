@@ -209,6 +209,7 @@ class MainActivity : AppCompatActivity() {
         addToggleRow(styleCard, "노치 형태로 표시", "상단 베젤과 자연스럽게 이어지는 노치 형태로 표시합니다", cfg.notchStyle) { v ->
             SpotPrefs.saveBoolean(this, "notch_style", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
+            renderTabs()
         }
         addDivider(styleCard)
         addToggleRow(styleCard, "음악 비주얼라이저", "음악 재생 시 4단 이퀄라이저 막대 표시", cfg.showVisualizer) { v ->
@@ -229,7 +230,7 @@ class MainActivity : AppCompatActivity() {
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         addDivider(posCard)
-        addSliderRow(posCard, "세로 위치 보정", cfg.offsetYDp, 40, unit = "dp") { v ->
+        addSliderRow(posCard, if (cfg.notchStyle) "세로 위치 보정 (노치 내부)" else "세로 위치 보정", cfg.offsetYDp, 40, unit = "dp") { v ->
             SpotPrefs.saveInt(this, "offset_y_dp", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
