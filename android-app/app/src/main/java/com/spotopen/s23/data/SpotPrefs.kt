@@ -125,7 +125,7 @@ object SpotPrefs {
             labSpamCooldownSec = sp.getInt("lab_spam_cooldown_sec", base.labSpamCooldownSec),
             labPassThroughIdle = sp.getBoolean("lab_pass_through_idle", base.labPassThroughIdle),
             labEcoBatterySaver = sp.getBoolean("lab_eco_battery_saver", base.labEcoBatterySaver),
-            labAutoCollapseSec = sp.getInt("lab_auto_collapse_sec", base.labAutoCollapseSec),
+            labAutoCollapseSec = sp.getInt("lab_auto_collapse_sec", base.labAutoCollapseSec).coerceIn(0, 60),
             labStrictPrivacy = sp.getBoolean("lab_strict_privacy", base.labStrictPrivacy),
             inlineReplyEnabled = sp.getBoolean("inline_reply_enabled", base.inlineReplyEnabled),
             showLiveCallTimer = sp.getBoolean("show_live_call_timer", base.showLiveCallTimer),

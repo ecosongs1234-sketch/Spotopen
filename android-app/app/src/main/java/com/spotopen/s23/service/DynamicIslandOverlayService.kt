@@ -446,14 +446,15 @@ class DynamicIslandOverlayService : AccessibilityService() {
             if (shouldAnimate) {
                 if (wantAutoExpand) {
                     expanded = true
-                    if (cfg.labAutoCollapseSec > 0) {
-                        scheduleAutoCollapse(cfg.labAutoCollapseSec * 1000L)
-                    }
+                    cancelAutoCollapse()
                 } else if (!expanded) {
                     pulseCollapsed()
                 }
             } else if (!payload.silentUpdate && !isSameActiveItem && wantAutoExpand) {
                 expanded = true
+                cancelAutoCollapse()
+            } else if (expanded && !payload.silentUpdate && !isSameActiveItem) {
+                cancelAutoCollapse()
             }
             refreshOverlay(animate = shouldAnimate)
         }
@@ -1246,9 +1247,15 @@ class DynamicIslandOverlayService : AccessibilityService() {
         refreshOverlay(animate = true)
     }
 
-    private fun scheduleAutoCollapse(delayMs: Long) {
+    private fun cancelAutoCollapse() {
         autoCollapseTask?.let { mainHandler.removeCallbacks(it) }
+        autoCollapseTask = null
+    }
+
+    private fun scheduleAutoCollapse(delayMs: Long) {
+        cancelAutoCollapse()
         val task = Runnable {
+            autoCollapseTask = null
             if (expanded && !replyOpen) {
                 expanded = false
                 refreshOverlay(animate = true)
@@ -1256,6 +1263,15 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
         autoCollapseTask = task
         mainHandler.postDelayed(task, delayMs)
+    }
+
+    fun applyAutoCollapseSetting() {
+        mainHandler.post {
+            if (expanded && !replyOpen) {
+                cancelAutoCollapse()
+                refreshOverlay(animate = false)
+            }
+        }
     }
 
     private fun pulseCollapsed() {
@@ -1673,9 +1689,13 @@ class DynamicIslandOverlayService : AccessibilityService() {
             runCatching { windowManager?.updateViewLayout(wrapper, params) }
         }
 
-        if (expanded && !replyOpen && cfg.labAutoCollapseSec > 0 && item != null && !item.isFlashlight && item.chronometerStartMs <= 0L) {
-            val collapseSec = if (powerSaving) minOf(cfg.labAutoCollapseSec, 3) else cfg.labAutoCollapseSec
-            scheduleAutoCollapse(collapseSec * 1000L)
+        if (expanded && !replyOpen && cfg.labAutoCollapseSec > 0 && item != null) {
+            if (autoCollapseTask == null) {
+                val collapseSec = if (powerSaving) minOf(cfg.labAutoCollapseSec, 3) else cfg.labAutoCollapseSec
+                scheduleAutoCollapse(collapseSec * 1000L)
+            }
+        } else {
+            cancelAutoCollapse()
         }
 
         if (animate && !powerSaving && (currentW != targetW || currentH != targetH)) {
@@ -1751,7 +1771,9 @@ class DynamicIslandOverlayService : AccessibilityService() {
             addView(iconView)
             setOnClickListener {
                 triggerHaptic()
+                cancelAutoCollapse()
                 onClick()
+                refreshOverlay(animate = false)
             }
         }
     }

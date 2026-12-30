@@ -13,6 +13,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
@@ -33,6 +34,10 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.spotopen.s23.data.SpotHistoryStore
 import com.spotopen.s23.data.SpotPrefs
 import com.spotopen.s23.service.DynamicIslandOverlayService
@@ -132,41 +137,51 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgBlack)
         }
 
-        // ---- 상단 Viewing Area 헤더 ----
+        // ---- 상단 헤더 ----
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(22), dp(22), dp(20), dp(14))
+            setPadding(dp(20), dp(18), dp(20), dp(12))
         }
 
         val logo = ImageView(this).apply {
             setImageResource(R.mipmap.ic_launcher)
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply {
-                marginEnd = dp(12)
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply {
+                marginEnd = dp(10)
             }
         }
 
         val titleText = TextView(this).apply {
             text = "SpotOpen"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         headerBadge = TextView(this).apply {
             text = "권한 설정"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(statusWarn)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            background = tonalShape("#291618", 16)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = tonalShape("#291618", 6)
             visibility = View.GONE
             setOnClickListener {
                 currentTab = "info"
@@ -182,7 +197,7 @@ class MainActivity : AppCompatActivity() {
         // ---- 스크롤 본문 ----
         contentContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(2), dp(16), dp(28))
+            setPadding(dp(16), dp(4), dp(16), dp(24))
         }
 
         scrollView = ScrollView(this).apply {
@@ -197,7 +212,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(scrollView)
 
-        // ---- 하단 네비게이션 바 (One UI 엄지 손가락 영역) ----
+        // ---- 하단 네비게이션 바 ----
         root.addView(View(this).apply {
             setBackgroundColor(navDividerColor)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
@@ -206,7 +221,7 @@ class MainActivity : AppCompatActivity() {
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(navBarBg)
-            setPadding(dp(8), dp(6), dp(8), dp(10))
+            setPadding(dp(8), dp(8), dp(8), dp(10))
         }
 
         tabSettings = createBottomTab("설정", NavKind.SETTINGS) {
@@ -232,7 +247,28 @@ class MainActivity : AppCompatActivity() {
         bottomBar.addView(tabInfo.container)
         root.addView(bottomBar)
 
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
+            val bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+            )
+            header.setPadding(
+                dp(20) + bars.left,
+                bars.top + dp(14),
+                dp(20) + bars.right,
+                dp(12),
+            )
+            scrollView.setPadding(bars.left, 0, bars.right, 0)
+            bottomBar.setPadding(
+                dp(8) + bars.left,
+                dp(8),
+                dp(8) + bars.right,
+                bars.bottom + dp(10),
+            )
+            windowInsets
+        }
+
         setContentView(root)
+        ViewCompat.requestApplyInsets(root)
         renderTabs(scrollTop = true)
     }
 
@@ -267,12 +303,12 @@ class MainActivity : AppCompatActivity() {
     private fun renderSettingsTab() {
         val cfg = SpotPrefs.load(this)
 
-        // One UI 스타일 마스터 스위치 블록
+        // 마스터 스위치 블록
         val masterBlock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(22), dp(18), dp(18), dp(18))
-            background = tonalShape(if (cfg.enabled) activeChipBgHex else surfaceBlockHex, 26)
+            setPadding(dp(20), dp(16), dp(18), dp(16))
+            background = tonalShape(if (cfg.enabled) activeChipBgHex else surfaceBlockHex, 12)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -280,8 +316,8 @@ class MainActivity : AppCompatActivity() {
         }
         val masterLabel = TextView(this).apply {
             text = if (cfg.enabled) "사용 중" else "사용 안 함"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -295,12 +331,12 @@ class MainActivity : AppCompatActivity() {
         masterBlock.addView(masterSwitch)
         contentContainer.addView(masterBlock)
 
-        // 미리보기 (단색 톤 칩 가로 스크롤)
+        // 미리보기 (단색 사각 버튼 가로 스크롤)
         addSectionTitle("미리보기")
         val previewBlock = createFocusBlock()
         val previewScroller = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
         val previewRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -317,16 +353,16 @@ class MainActivity : AppCompatActivity() {
         previewItems.forEachIndexed { idx, (label, kind) ->
             val chip = TextView(this).apply {
                 text = label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT
                 setTextColor(textPrimary)
-                setPadding(dp(14), dp(9), dp(14), dp(9))
-                background = tonalShape(surfaceNestedHex, 18)
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                background = tonalShape(surfaceNestedHex, 6)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).apply {
-                    if (idx > 0) marginStart = dp(8)
+                    if (idx > 0) marginStart = dp(6)
                 }
                 setOnClickListener {
                     DynamicIslandOverlayService.instance?.previewSample(kind)
@@ -353,6 +389,18 @@ class MainActivity : AppCompatActivity() {
         addDivider(mainBlock)
         addToggleRow(mainBlock, "메시지 알림 자동 확장", "메시지 도착 시 바로 펼쳐서 보기", cfg.autoExpandMessages) { v ->
             SpotPrefs.saveBoolean(this, "auto_expand_messages", v)
+        }
+        addDivider(mainBlock)
+        addSliderRow(
+            mainBlock,
+            "확장 알림 자동 축소 시간",
+            cfg.labAutoCollapseSec,
+            30,
+            unit = "초",
+            zeroLabel = "사용 안 함 (수동)",
+        ) { v ->
+            SpotPrefs.saveInt(this, "lab_auto_collapse_sec", v)
+            DynamicIslandOverlayService.instance?.applyAutoCollapseSetting()
         }
         addDivider(mainBlock)
         addToggleRow(mainBlock, "항상 펀치홀 표시", "알림이 없을 때도 상단 알약을 유지", cfg.alwaysShowCutout) { v ->
@@ -531,18 +579,18 @@ class MainActivity : AppCompatActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setText(cfg.vipKeywords)
             maxLines = 2
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = tonalShape(surfaceNestedHex, 14)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = tonalShape(surfaceNestedHex, 6)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val vipSaveBtn = TextView(this).apply {
             text = "저장"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
-            setPadding(dp(16), dp(11), dp(16), dp(11))
-            background = tonalShape(accentBlueHex, 14)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = tonalShape(accentBlueHex, 6)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -679,10 +727,6 @@ class MainActivity : AppCompatActivity() {
         addSliderRow(smartBlock, "연속 알림 쿨다운", cfg.labSpamCooldownSec, 15, unit = "초") { v ->
             SpotPrefs.saveInt(this, "lab_spam_cooldown_sec", v)
         }
-        addDivider(smartBlock)
-        addSliderRow(smartBlock, "확장 팝업 자동 닫힘 (0=수동)", cfg.labAutoCollapseSec, 10, unit = "초") { v ->
-            SpotPrefs.saveInt(this, "lab_auto_collapse_sec", v)
-        }
         contentContainer.addView(smartBlock)
 
         addSectionTitle("보안 및 시스템")
@@ -719,8 +763,8 @@ class MainActivity : AppCompatActivity() {
         }
         histHeader.addView(TextView(this).apply {
             text = "최근 알림 기록 (${history.size}/20)"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(textSecondary)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
@@ -728,7 +772,7 @@ class MainActivity : AppCompatActivity() {
             histHeader.addView(TextView(this).apply {
                 text = "비우기"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                typeface = Typeface.DEFAULT_BOLD
                 setTextColor(statusWarn)
                 setPadding(dp(8), dp(4), dp(4), dp(4))
                 setOnClickListener {
@@ -777,8 +821,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 col.addView(TextView(this).apply {
                     text = entry.title.ifBlank { entry.appName }
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                    typeface = Typeface.DEFAULT_BOLD
                     setTextColor(textPrimary)
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
@@ -813,8 +857,8 @@ class MainActivity : AppCompatActivity() {
         }
         appsHeader.addView(TextView(this).apply {
             text = if (cfg.excludedPackages.isEmpty()) "앱별 알림 설정" else "앱별 알림 설정 (제외 ${cfg.excludedPackages.size}개)"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(textSecondary)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
@@ -822,7 +866,7 @@ class MainActivity : AppCompatActivity() {
             appsHeader.addView(TextView(this).apply {
                 text = "모두 켜기"
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                typeface = Typeface.DEFAULT_BOLD
                 setTextColor(accentBlue)
                 setPadding(dp(8), dp(4), dp(4), dp(4))
                 setOnClickListener {
@@ -839,8 +883,8 @@ class MainActivity : AppCompatActivity() {
             setTextColor(textPrimary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             setText(appSearchQuery)
-            setPadding(dp(18), dp(13), dp(18), dp(13))
-            background = tonalShape(surfaceBlockHex, 20)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            background = tonalShape(surfaceBlockHex, 8)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -946,7 +990,8 @@ class MainActivity : AppCompatActivity() {
                 val dot = View(this).apply {
                     contentDescription = hex ?: "기본"
                     background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(5).toFloat()
                         setColor(if (hex == null) Color.parseColor(surfaceNestedHex) else Color.parseColor(hex))
                         when {
                             isSelected -> setStroke(dp(2), Color.WHITE)
@@ -1057,26 +1102,23 @@ class MainActivity : AppCompatActivity() {
         val color = if (active) textPrimary else textTertiary
         tab.icon.setImageDrawable(NavIconDrawable(tab.kind, if (active) accentBlue else textTertiary))
         tab.label.setTextColor(color)
-        tab.label.typeface = Typeface.create(
-            "sans-serif-medium",
-            if (active) Typeface.BOLD else Typeface.NORMAL,
-        )
+        tab.label.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
     }
 
     private fun addSectionTitle(text: String) {
         contentContainer.addView(TextView(this).apply {
             this.text = text
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(textSecondary)
-            setPadding(dp(12), dp(22), dp(12), dp(8))
+            setPadding(dp(8), dp(20), dp(8), dp(8))
         })
     }
 
     private fun createFocusBlock(): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = tonalShape(surfaceBlockHex, 26)
+            background = tonalShape(surfaceBlockHex, 12)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1091,8 +1133,8 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(1),
             ).apply {
-                marginStart = dp(20)
-                marginEnd = dp(20)
+                marginStart = dp(18)
+                marginEnd = dp(18)
             }
         })
     }
@@ -1101,18 +1143,19 @@ class MainActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(16))
+            setPadding(dp(18), dp(15), dp(18), dp(15))
         }
         row.addView(TextView(this).apply {
             text = label
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT
             setTextColor(textPrimary)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         row.addView(TextView(this).apply {
             text = statusText
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(if (ok) statusOk else statusWarn)
         })
         parent.addView(row)
@@ -1128,7 +1171,7 @@ class MainActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(15), dp(18), dp(15))
+            setPadding(dp(18), dp(14), dp(16), dp(14))
         }
         val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1138,7 +1181,8 @@ class MainActivity : AppCompatActivity() {
         }
         textCol.addView(TextView(this).apply {
             text = title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT
             setTextColor(textPrimary)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -1146,6 +1190,7 @@ class MainActivity : AppCompatActivity() {
         textCol.addView(TextView(this).apply {
             text = subtitle
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT
             setTextColor(textSecondary)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
@@ -1182,11 +1227,12 @@ class MainActivity : AppCompatActivity() {
     ) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(15), dp(20), dp(16))
+            setPadding(dp(18), dp(14), dp(18), dp(15))
         }
         box.addView(TextView(this).apply {
             text = label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT
             setTextColor(textPrimary)
             setPadding(0, 0, 0, dp(10))
         })
@@ -1202,10 +1248,10 @@ class MainActivity : AppCompatActivity() {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp)
-                typeface = Typeface.create("sans-serif-medium", if (active) Typeface.BOLD else Typeface.NORMAL)
+                typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                 setTextColor(if (active) activeChipText else textSecondary)
                 setPadding(dp(4), dp(9), dp(4), dp(9))
-                background = tonalShape(if (active) activeChipBgHex else surfaceNestedHex, 14)
+                background = tonalShape(if (active) activeChipBgHex else surfaceNestedHex, 6)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     if (idx > 0) marginStart = dp(6)
                 }
@@ -1226,7 +1272,7 @@ class MainActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(16))
+            setPadding(dp(18), dp(15), dp(18), dp(15))
             setOnClickListener { onClick() }
         }
         val textCol = LinearLayout(this).apply {
@@ -1235,18 +1281,21 @@ class MainActivity : AppCompatActivity() {
         }
         textCol.addView(TextView(this).apply {
             text = title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT
             setTextColor(textPrimary)
         })
         textCol.addView(TextView(this).apply {
             text = subtitle
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT
             setTextColor(textSecondary)
             setPadding(0, dp(2), 0, 0)
         })
         val chevron = TextView(this).apply {
             text = "›"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            typeface = Typeface.DEFAULT
             setTextColor(textTertiary)
         }
         row.addView(textCol)
@@ -1261,11 +1310,12 @@ class MainActivity : AppCompatActivity() {
         maxVal: Int,
         offset: Int = 0,
         unit: String = "",
+        zeroLabel: String? = null,
         onChange: (Int) -> Unit,
     ) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(15), dp(20), dp(14))
+            setPadding(dp(18), dp(14), dp(18), dp(14))
         }
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1274,13 +1324,17 @@ class MainActivity : AppCompatActivity() {
         val caption = TextView(this).apply {
             text = label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT
             setTextColor(textPrimary)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val formatVal: (Int) -> String = { real ->
+            if (zeroLabel != null && real == 0) zeroLabel else "$real$unit"
+        }
         val valueText = TextView(this).apply {
-            text = "${initialProgress + offset}$unit"
+            text = formatVal(initialProgress + offset)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(accentBlue)
         }
         topRow.addView(caption)
@@ -1295,7 +1349,7 @@ class MainActivity : AppCompatActivity() {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     val real = progress + offset
-                    valueText.text = "$real$unit"
+                    valueText.text = formatVal(real)
                     onChange(real)
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
