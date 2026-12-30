@@ -5,31 +5,40 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextUtils
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
+import com.spotopen.s23.data.SpotHistoryStore
 import com.spotopen.s23.data.SpotPrefs
 import com.spotopen.s23.service.DynamicIslandOverlayService
 
 /**
- * SpotOpen · Galaxy S23+ 설정 및 실험실 화면
+ * SpotOpen · Galaxy S23+ 설정 · 실험실 · 앱/기록 · 정보 화면
  * - 검정/차콜 중립 배경 + 삼원색 조합(블루 · 그린 · 오렌지 · 바이올렛 · 레드)을 필요한 곳에만 절제해 사용
- * - 그라데이션 없음, 넉넉한 여백, 3개 탭 (설정 / 실험실 / 권한·정보)
+ * - 그라데이션 없음, 넉넉한 여백, 4개 탭 (설정 / 실험실 / 앱·기록 / 정보)
  */
 class MainActivity : AppCompatActivity() {
 
+    private data class AppEntry(val packageName: String, val label: String)
+
     private val black = Color.parseColor("#000000")
-    private val surface = Color.parseColor("#121215")
     private val white = Color.parseColor("#FFFFFF")
     private val muted = Color.parseColor("#A1A1AA")
     private val dividerHex = "#222227"
@@ -39,11 +48,52 @@ class MainActivity : AppCompatActivity() {
     private val accentViolet = Color.parseColor("#8B6BD6")
     private val accentRed = Color.parseColor("#E05252")
 
-    private var currentTab = "settings" // "settings" | "lab" | "info"
+    private var currentTab = "settings" // "settings" | "lab" | "apps" | "info"
     private lateinit var contentContainer: LinearLayout
     private lateinit var tabSettingsBtn: TextView
     private lateinit var tabLabBtn: TextView
+    private lateinit var tabAppsBtn: TextView
     private lateinit var tabInfoBtn: TextView
+
+    private var cachedApps: List<AppEntry>? = null
+    private var appSearchQuery: String = ""
+    private var appListContainer: LinearLayout? = null
+    private var appsLoading = false
+
+    // SAF JSON Backup / Restore launchers (#7 - zero extra storage permissions!)
+    private val createBackupLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+            uri ?: return@registerForActivityResult
+            val ok = runCatching {
+                val json = SpotPrefs.exportJson(this)
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                }
+                true
+            }.getOrDefault(false)
+            Toast.makeText(
+                this,
+                if (ok) "설정을 파일로 백업했습니다" else "백업 파일 저장에 실패했습니다",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+
+    private val openBackupLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            uri ?: return@registerForActivityResult
+            val ok = runCatching {
+                val text = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: return@runCatching false
+                SpotPrefs.importJson(this, text)
+            }.getOrDefault(false)
+            if (ok) {
+                DynamicIslandOverlayService.instance?.refreshOverlay(true)
+                renderTabs()
+                Toast.makeText(this, "설정을 성공적으로 복원했습니다", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "올바른 SpotOpen 백업 파일이 아닙니다", Toast.LENGTH_SHORT).show()
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,10 +137,10 @@ class MainActivity : AppCompatActivity() {
         header.addView(titleStack)
         root.addView(header)
 
-        // ---- 깔끔한 3단 세그먼트 탭 ----
+        // ---- 깔끔한 4단 세그먼트 탭 ----
         val tabBarWrap = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(20), 0, dp(20), dp(14))
+            setPadding(dp(18), 0, dp(18), dp(14))
         }
         val tabBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -110,13 +160,18 @@ class MainActivity : AppCompatActivity() {
             currentTab = "lab"
             renderTabs()
         }
-        tabInfoBtn = createTabButton("권한 · 정보") {
+        tabAppsBtn = createTabButton("앱·기록") {
+            currentTab = "apps"
+            renderTabs()
+        }
+        tabInfoBtn = createTabButton("정보") {
             currentTab = "info"
             renderTabs()
         }
 
         tabBar.addView(tabSettingsBtn)
         tabBar.addView(tabLabBtn)
+        tabBar.addView(tabAppsBtn)
         tabBar.addView(tabInfoBtn)
         tabBarWrap.addView(tabBar)
         root.addView(tabBarWrap)
@@ -150,12 +205,15 @@ class MainActivity : AppCompatActivity() {
     private fun renderTabs() {
         styleTabButton(tabSettingsBtn, currentTab == "settings", "#3B82F6", "#FFFFFF")
         styleTabButton(tabLabBtn, currentTab == "lab", "#8B6BD6", "#FFFFFF")
+        styleTabButton(tabAppsBtn, currentTab == "apps", "#E07A3A", "#FFFFFF")
         styleTabButton(tabInfoBtn, currentTab == "info", "#3B82F6", "#FFFFFF")
 
+        appListContainer = null
         contentContainer.removeAllViews()
         when (currentTab) {
             "settings" -> renderSettingsTab()
             "lab" -> renderLabTab()
+            "apps" -> renderAppsAndHistoryTab()
             else -> renderInfoTab()
         }
     }
@@ -163,37 +221,21 @@ class MainActivity : AppCompatActivity() {
     private fun renderSettingsTab() {
         val cfg = SpotPrefs.load(this)
 
-        // 팝업 미리보기 테스트 카드
+        // 팝업 미리보기 테스트 카드 (알림 + 음악 + 타이머 + 실시간 상태)
         addSectionTitle("미리보기 테스트")
         val testCard = createCard()
-        val testRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-        }
-        val testButtons = listOf(
+        val testRow1 = listOf(
             Triple("메시지", "message", "#E07A3A"),
             Triple("음악", "music", "#2EA067"),
             Triple("타이머", "timer", "#8B6BD6"),
         )
-        testButtons.forEachIndexed { idx, (label, kind, accentHex) ->
-            val btn = TextView(this).apply {
-                text = label
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                setTextColor(Color.parseColor(accentHex))
-                setPadding(dp(10), dp(11), dp(10), dp(11))
-                background = cardDrawable("#1E1E22", "#2A2A30", 11)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx > 0) marginStart = dp(8)
-                }
-                setOnClickListener {
-                    DynamicIslandOverlayService.instance?.previewSample(kind)
-                }
-            }
-            testRow.addView(btn)
-        }
-        testCard.addView(testRow)
+        val testRow2 = listOf(
+            Triple("통화", "call", "#2EA067"),
+            Triple("녹음", "recording", "#E05252"),
+            Triple("손전등", "flashlight", "#E07A3A"),
+        )
+        testCard.addView(buildPreviewButtonRow(testRow1, topPadDp = 12, bottomPadDp = 4))
+        testCard.addView(buildPreviewButtonRow(testRow2, topPadDp = 4, bottomPadDp = 12))
         contentContainer.addView(testCard)
 
         // 기본 동작 카드
@@ -202,6 +244,11 @@ class MainActivity : AppCompatActivity() {
         addToggleRow(mainCard, "알림 팝업 활성화", "펀치홀 주변에 알림을 표시합니다", cfg.enabled) { v ->
             SpotPrefs.saveBoolean(this, "enabled", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
+        }
+        addDivider(mainCard)
+        addToggleRow(mainCard, "인라인 빠른 답장", "확장 카드 안에서 바로 답장 입력·전송", cfg.inlineReplyEnabled) { v ->
+            SpotPrefs.saveBoolean(this, "inline_reply_enabled", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         addDivider(mainCard)
         addToggleRow(mainCard, "두 개의 팝업 허용", "알림이 여러 개일 때 옆에 원형 버블 표시", cfg.allowTwoPopups) { v ->
@@ -218,6 +265,46 @@ class MainActivity : AppCompatActivity() {
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
         }
         contentContainer.addView(mainCard)
+
+        // 실시간 상태 카드 (#5)
+        addSectionTitle("실시간 상태 표시")
+        val liveCard = createCard()
+        addToggleRow(liveCard, "통화 경과 시간", "통화 중 MM:SS 타이머를 실시간 표시", cfg.showLiveCallTimer) { v ->
+            SpotPrefs.saveBoolean(this, "show_live_call_timer", v)
+        }
+        addDivider(liveCard)
+        addToggleRow(liveCard, "음성 녹음 표시", "녹음 앱 실행 중 빨간 점과 경과 시간 표시", cfg.showLiveRecording) { v ->
+            SpotPrefs.saveBoolean(this, "show_live_recording", v)
+        }
+        addDivider(liveCard)
+        addToggleRow(liveCard, "손전등 켜짐 표시", "후면 플래시 켜짐 시 탭해서 바로 끄기", cfg.showLiveFlashlight) { v ->
+            SpotPrefs.saveBoolean(this, "show_live_flashlight", v)
+        }
+        addDivider(liveCard)
+        addToggleRow(liveCard, "모바일 핫스팟 표시", "핫스팟·테더링 사용 중 상태 배지 표시", cfg.showLiveHotspot) { v ->
+            SpotPrefs.saveBoolean(this, "show_live_hotspot", v)
+        }
+        contentContainer.addView(liveCard)
+
+        // 제스처 커스텀 카드 (#6)
+        addSectionTitle("제스처 설정")
+        val gestureCard = createCard()
+        val gestureOptions = listOf(
+            "dismiss" to "닫기",
+            "collapse" to "접기",
+            "open" to "열기",
+            "mute_1h" to "1시간숨김",
+        )
+        addChoiceRow(gestureCard, "좌·우 스와이프 동작", gestureOptions, cfg.swipeAction) { picked ->
+            SpotPrefs.saveString(this, "swipe_action", picked)
+            renderTabs()
+        }
+        addDivider(gestureCard)
+        addChoiceRow(gestureCard, "길게 누르기 동작 (축소 상태)", gestureOptions, cfg.longPressAction) { picked ->
+            SpotPrefs.saveString(this, "long_press_action", picked)
+            renderTabs()
+        }
+        contentContainer.addView(gestureCard)
 
         // 표시 방식 카드
         addSectionTitle("표시 방식")
@@ -266,6 +353,36 @@ class MainActivity : AppCompatActivity() {
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         contentContainer.addView(posCard)
+    }
+
+    private fun buildPreviewButtonRow(
+        items: List<Triple<String, String, String>>,
+        topPadDp: Int,
+        bottomPadDp: Int,
+    ): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(12), dp(topPadDp), dp(12), dp(bottomPadDp))
+        }
+        items.forEachIndexed { idx, (label, kind, accentHex) ->
+            val btn = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(Color.parseColor(accentHex))
+                setPadding(dp(8), dp(10), dp(8), dp(10))
+                background = cardDrawable("#1E1E22", "#2A2A30", 11)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx > 0) marginStart = dp(8)
+                }
+                setOnClickListener {
+                    DynamicIslandOverlayService.instance?.previewSample(kind)
+                }
+            }
+            row.addView(btn)
+        }
+        return row
     }
 
     private fun renderLabTab() {
@@ -357,6 +474,225 @@ class MainActivity : AppCompatActivity() {
         contentContainer.addView(privacyCard)
     }
 
+    private fun renderAppsAndHistoryTab() {
+        val cfg = SpotPrefs.load(this)
+        val history = SpotHistoryStore.load(this)
+
+        // ---- 1) 놓친 알림 히스토리 (최근 20건, #6) ----
+        val histHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(14), dp(4), dp(10))
+        }
+        histHeader.addView(TextView(this).apply {
+            text = "놓친 알림 히스토리 (${history.size}/20)"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(muted)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        if (history.isNotEmpty()) {
+            histHeader.addView(TextView(this).apply {
+                text = "전체 비우기"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(accentRed)
+                setPadding(dp(8), dp(4), dp(4), dp(4))
+                setOnClickListener {
+                    SpotHistoryStore.clear(this@MainActivity)
+                    renderTabs()
+                }
+            })
+        }
+        contentContainer.addView(histHeader)
+
+        val histCard = createCard()
+        if (history.isEmpty()) {
+            histCard.addView(TextView(this).apply {
+                text = "닫거나 열어본 알림이 최근 20건까지 이곳에 로컬로 저장됩니다. (민감 알림·OTP는 자동 제외)"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setLineSpacing(dp(4).toFloat(), 1f)
+                setTextColor(muted)
+                setPadding(dp(18), dp(18), dp(18), dp(18))
+            })
+        } else {
+            history.forEachIndexed { idx, entry ->
+                if (idx > 0) addDivider(histCard)
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(16), dp(14), dp(16), dp(14))
+                    setOnClickListener {
+                        packageManager.getLaunchIntentForPackage(entry.packageName)?.let { launch ->
+                            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(launch)
+                        }
+                    }
+                }
+                val dot = View(this).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(entry.accentColor)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply {
+                        marginEnd = dp(12)
+                    }
+                }
+                val col = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                col.addView(TextView(this).apply {
+                    text = entry.title.ifBlank { entry.appName }
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    setTextColor(white)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                if (entry.text.isNotBlank()) {
+                    col.addView(TextView(this).apply {
+                        text = entry.text
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setTextColor(muted)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setPadding(0, dp(2), 0, 0)
+                    })
+                }
+                col.addView(TextView(this).apply {
+                    text = "${entry.appName} · ${entry.timeLabel} · ${entry.reason}"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTextColor(Color.parseColor("#71717A"))
+                    setPadding(0, dp(3), 0, 0)
+                })
+                row.addView(dot)
+                row.addView(col)
+                histCard.addView(row)
+            }
+        }
+        contentContainer.addView(histCard)
+
+        // ---- 2) 앱별 켜기/끄기 필터 (#4) ----
+        val appsHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(24), dp(4), dp(10))
+        }
+        appsHeader.addView(TextView(this).apply {
+            text = "앱별 켜기/끄기 (제외 ${cfg.excludedPackages.size}개)"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(muted)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        if (cfg.excludedPackages.isNotEmpty()) {
+            appsHeader.addView(TextView(this).apply {
+                text = "모두 켜기"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(accentGreen)
+                setPadding(dp(8), dp(4), dp(4), dp(4))
+                setOnClickListener {
+                    SpotPrefs.clearExcludedPackages(this@MainActivity)
+                    renderTabs()
+                }
+            })
+        }
+        contentContainer.addView(appsHeader)
+
+        val searchBox = EditText(this).apply {
+            hint = "앱 이름 또는 패키지 검색..."
+            setHintTextColor(Color.parseColor("#71717A"))
+            setTextColor(white)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setText(appSearchQuery)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            background = cardDrawable("#121215", "#2A2A30", 13)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(10)
+            }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) {
+                    appSearchQuery = s?.toString().orEmpty()
+                    populateAppFilterRows()
+                }
+            })
+        }
+        contentContainer.addView(searchBox)
+
+        val listCard = createCard()
+        appListContainer = listCard
+        contentContainer.addView(listCard)
+
+        if (cachedApps != null) {
+            populateAppFilterRows()
+        } else {
+            listCard.addView(TextView(this).apply {
+                text = "설치된 앱 목록을 불러오는 중..."
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(muted)
+                setPadding(dp(18), dp(18), dp(18), dp(18))
+            })
+            if (!appsLoading) {
+                appsLoading = true
+                Thread {
+                    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    val resolved = runCatching {
+                        packageManager.queryIntentActivities(intent, 0)
+                    }.getOrDefault(emptyList())
+                    val loaded = resolved
+                        .mapNotNull { info ->
+                            val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                            if (pkg == packageName) return@mapNotNull null
+                            val label = runCatching { info.loadLabel(packageManager).toString() }
+                                .getOrDefault(pkg.substringAfterLast('.'))
+                            AppEntry(pkg, label)
+                        }
+                        .distinctBy { it.packageName }
+                        .sortedBy { it.label.lowercase() }
+                    runOnUiThread {
+                        appsLoading = false
+                        cachedApps = loaded
+                        if (currentTab == "apps") populateAppFilterRows()
+                    }
+                }.start()
+            }
+        }
+    }
+
+    private fun populateAppFilterRows() {
+        val container = appListContainer ?: return
+        val apps = cachedApps ?: return
+        val excluded = SpotPrefs.load(this).excludedPackages
+        val q = appSearchQuery.trim().lowercase()
+        val filtered = if (q.isEmpty()) apps else apps.filter {
+            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        }
+        container.removeAllViews()
+        if (filtered.isEmpty()) {
+            container.addView(TextView(this).apply {
+                text = "검색 결과가 없습니다."
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(muted)
+                setPadding(dp(18), dp(18), dp(18), dp(18))
+            })
+            return
+        }
+        filtered.forEachIndexed { idx, app ->
+            if (idx > 0) addDivider(container)
+            val isEnabled = !excluded.contains(app.packageName)
+            addToggleRow(container, app.label, app.packageName, isEnabled) { enabled ->
+                SpotPrefs.setPackageExcluded(this, app.packageName, !enabled)
+            }
+        }
+    }
+
     private fun renderInfoTab() {
         val notifGranted = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
         val accessGranted = DynamicIslandOverlayService.instance != null
@@ -397,10 +733,26 @@ class MainActivity : AppCompatActivity() {
         }
         contentContainer.addView(permCard)
 
+        // 설정 백업 / 복원 (#7)
+        addSectionTitle("설정 백업 · 복원")
+        val backupCard = createCard()
+        addActionRow(backupCard, "설정 파일 저장 (백업)", "노치 크기·위치·앱 필터·실험실을 JSON으로 저장") {
+            runCatching {
+                createBackupLauncher.launch("spotopen-s23-backup.json")
+            }
+        }
+        addDivider(backupCard)
+        addActionRow(backupCard, "설정 파일 불러오기 (복원)", "저장한 JSON 파일로 모든 설정 한 번에 복구") {
+            runCatching {
+                openBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            }
+        }
+        contentContainer.addView(backupCard)
+
         addSectionTitle("개인정보 안전 안내")
         val aboutCard = createCard()
         aboutCard.addView(TextView(this).apply {
-            text = "SpotOpen은 인터넷 권한(INTERNET)을 전혀 요청하지 않아 외부로 어떤 알림이나 개인정보도 전송되지 않는 100% 오프라인 무료 앱입니다."
+            text = "SpotOpen은 인터넷 권한(INTERNET)을 전혀 요청하지 않아 알림·히스토리·백업 파일이 외부로 전송되지 않는 100% 오프라인 무료 앱입니다."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setLineSpacing(dp(4).toFloat(), 1f)
             setTextColor(muted)
@@ -409,13 +761,59 @@ class MainActivity : AppCompatActivity() {
         contentContainer.addView(aboutCard)
     }
 
+    private fun addChoiceRow(
+        parent: LinearLayout,
+        label: String,
+        options: List<Pair<String, String>>,
+        selectedValue: String,
+        onSelect: (String) -> Unit,
+    ) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+        }
+        box.addView(TextView(this).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTextColor(white)
+            setPadding(0, 0, 0, dp(10))
+        })
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        options.forEachIndexed { idx, (value, title) ->
+            val active = value == selectedValue
+            val chip = TextView(this).apply {
+                text = title
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(if (active) white else muted)
+                setPadding(dp(6), dp(9), dp(6), dp(9))
+                background = cardDrawable(
+                    if (active) "#3B82F6" else "#1E1E22",
+                    if (active) "#3B82F6" else "#2A2A30",
+                    10,
+                )
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx > 0) marginStart = dp(6)
+                }
+                setOnClickListener { onSelect(value) }
+            }
+            row.addView(chip)
+        }
+        box.addView(row)
+        parent.addView(box)
+    }
+
     private fun createTabButton(label: String, onClick: () -> Unit): TextView {
         return TextView(this).apply {
             text = label
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            setPadding(dp(8), dp(11), dp(8), dp(11))
+            maxLines = 1
+            setPadding(dp(4), dp(11), dp(4), dp(11))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener { onClick() }
         }
@@ -487,11 +885,15 @@ class MainActivity : AppCompatActivity() {
             text = title
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTextColor(white)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         })
         textCol.addView(TextView(this).apply {
             text = subtitle
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTextColor(muted)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
             setPadding(0, dp(3), 0, 0)
         })
 
