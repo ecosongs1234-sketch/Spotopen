@@ -1,8 +1,11 @@
 package com.spotopen.s23.service
 
+import android.graphics.drawable.Icon
+import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
+import com.spotopen.s23.R
 import com.spotopen.s23.data.SamsungDedupHelper
 import com.spotopen.s23.data.SpotPrefs
 
@@ -40,15 +43,25 @@ class SpotDedupTileService : TileService() {
         val tile = qsTile ?: return
         val hasPerm = SamsungDedupHelper.hasWriteSecureSettings(this)
         val suppressed = SamsungDedupHelper.isHeadsUpSuppressed(this)
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_qs_spot_dedup)
         tile.state = when {
             !hasPerm -> Tile.STATE_UNAVAILABLE
             suppressed -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }
-        tile.label = when {
-            !hasPerm -> "중복방지(권한)"
-            suppressed -> "중복 방지 ON"
-            else -> "중복 방지 OFF"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tile.label = "중복 방지"
+            tile.subtitle = when {
+                !hasPerm -> "권한 필요"
+                suppressed -> "팝업 숨김"
+                else -> "꺼짐"
+            }
+        } else {
+            tile.label = when {
+                !hasPerm -> "중복방지(권한)"
+                suppressed -> "중복 방지 ON"
+                else -> "중복 방지 OFF"
+            }
         }
         tile.updateTile()
     }

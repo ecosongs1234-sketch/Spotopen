@@ -64,7 +64,7 @@
         <service
             android:name=".service.SpotToggleTileService"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_foreground"
+            android:icon="@drawable/ic_qs_spot_toggle"
             android:label="SpotOpen"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -76,7 +76,7 @@
         <service
             android:name=".service.SpotSaverTileService"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_foreground"
+            android:icon="@drawable/ic_qs_spot_saver"
             android:label="Spot 절약"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -88,7 +88,7 @@
         <service
             android:name=".service.SpotDedupTileService"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_foreground"
+            android:icon="@drawable/ic_qs_spot_dedup"
             android:label="중복 방지"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
