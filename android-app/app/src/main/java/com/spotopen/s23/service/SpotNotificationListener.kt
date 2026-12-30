@@ -164,7 +164,7 @@ class SpotNotificationListener : NotificationListenerService() {
         }
 
         val actions = if (isMedia) {
-            val compactIndices = extras.getIntArray(Notification.EXTRA_COMPACT_ACTIONS)
+            val compactIndices = extras.getIntArray("android.compactActions")
             val fromCompact = compactIndices
                 ?.mapNotNull { indexedActions.getOrNull(it) }
                 ?.takeIf { it.size == 3 }

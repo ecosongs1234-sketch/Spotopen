@@ -1016,11 +1016,17 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 l.contains("next") || l.contains("다음") || l.contains("skip") || l.contains("forward")
             } ?: item.actions.lastOrNull()
 
+            val prevIntent = prevAction?.intent
+            val toggleIntent = toggleAction?.intent
+            val nextIntent = nextAction?.intent
+
             // ALWAYS render all 3 buttons: Previous (|<), Play/Pause (▶/||), Next (>|)
             row.addView(buildMediaButton(MediaGlyph.PREV, "이전 곡", sideSize, false, 0) {
                 when {
-                    token != null -> runCatching { MediaController(this, token).transportControls.skipToPrevious() }
-                    prevAction?.intent != null -> sendPendingIntent(prevAction.intent)
+                    token != null -> runCatching {
+                        MediaController(this@DynamicIslandOverlayService, token).transportControls.skipToPrevious()
+                    }
+                    prevIntent != null -> sendPendingIntent(prevIntent)
                     !isPreview -> openActiveNotification()
                 }
             })
@@ -1034,10 +1040,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     optimisticMediaUntilMs = System.currentTimeMillis() + 900L
                     when {
                         token != null -> runCatching {
-                            val tc = MediaController(this, token).transportControls
+                            val tc = MediaController(this@DynamicIslandOverlayService, token).transportControls
                             if (isPlaying) tc.pause() else tc.play()
                         }
-                        toggleAction?.intent != null -> sendPendingIntent(toggleAction.intent)
+                        toggleIntent != null -> sendPendingIntent(toggleIntent)
                         else -> openActiveNotification()
                     }
                 }
@@ -1046,8 +1052,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
             })
             row.addView(buildMediaButton(MediaGlyph.NEXT, "다음 곡", sideSize, false, dp(18)) {
                 when {
-                    token != null -> runCatching { MediaController(this, token).transportControls.skipToNext() }
-                    nextAction?.intent != null -> sendPendingIntent(nextAction.intent)
+                    token != null -> runCatching {
+                        MediaController(this@DynamicIslandOverlayService, token).transportControls.skipToNext()
+                    }
+                    nextIntent != null -> sendPendingIntent(nextIntent)
                     !isPreview -> openActiveNotification()
                 }
             })
