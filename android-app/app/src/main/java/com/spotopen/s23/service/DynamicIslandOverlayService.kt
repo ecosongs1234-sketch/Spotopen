@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.animation.AnimatorSet
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -81,6 +83,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
     private var autoCollapseTask: Runnable? = null
     private var burnInTask: Runnable? = null
     private var burnInStep = 0
+    private var lastActionsSignature: String? = null
 
     private var currentW = 0
     private var currentH = 0
@@ -148,6 +151,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
     fun removeNotification(key: String) {
         mainHandler.post {
             queue.removeAll { it.key == key }
+            lastActionsSignature = null
             if (queue.isEmpty()) expanded = false
             refreshOverlay(animate = true)
         }
@@ -358,13 +362,16 @@ class DynamicIslandOverlayService : AccessibilityService() {
         val closeBtn = TextView(this).apply {
             text = "×"
             setTextColor(Color.parseColor("#B4BCC8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             gravity = Gravity.CENTER
+            includeFontPadding = false
+            isClickable = true
+            isFocusable = false
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#1F2329"))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
             setOnClickListener {
                 queue.firstOrNull()?.let { removeNotification(it.key) }
             }
@@ -535,12 +542,29 @@ class DynamicIslandOverlayService : AccessibilityService() {
         refreshOverlay(animate = false)
     }
 
+    /** Android 14/15(One UI 6+) 백그라운드 액티비티 실행 제한을 허용하여 PendingIntent 전송 */
+    private fun sendPendingIntent(pi: PendingIntent?): Boolean {
+        pi ?: return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val opts = ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                    )
+                    .toBundle()
+                pi.send(this, 0, null, null, null, null, opts)
+            } else {
+                pi.send()
+            }
+            true
+        } catch (_: Throwable) {
+            runCatching { pi.send() }.isSuccess
+        }
+    }
+
     private fun openActiveNotification() {
         val item = queue.firstOrNull() ?: return
-        val opened = runCatching {
-            item.contentIntent?.send()
-            item.contentIntent != null
-        }.getOrDefault(false)
+        val opened = sendPendingIntent(item.contentIntent)
         if (!opened) {
             packageManager.getLaunchIntentForPackage(item.packageName)?.let {
                 it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -641,7 +665,6 @@ class DynamicIslandOverlayService : AccessibilityService() {
         pill.elevation = if (cfg.notchStyle) 0f else dp(6).toFloat()
         pill.setPadding(notchEarPx, 0, notchEarPx, 0)
         collapsedRow?.setPadding(dp(7), if (cfg.notchStyle) dp(6) else 0, dp(7), 0)
-        expandedCard?.setPadding(dp(16), if (cfg.notchStyle) dp(18) else dp(14), dp(16), dp(14))
         applyDisplayCutoutMode(params)
 
         // 실험실: 대기 중(알림 없음)일 때 상단 터치가 아래 앱으로 통과되도록 설정
@@ -718,11 +741,38 @@ class DynamicIslandOverlayService : AccessibilityService() {
             targetW = dp((baseCollapsedW + (cfg.widthDeltaDp * 0.45f).roundToInt()).coerceIn(104, 240)) + notchEarPx * 2
             targetH = dp((36 + (cfg.heightDeltaDp * 0.6f).roundToInt()).coerceIn(24, 68)) +
                 (if (cfg.notchStyle) dp(6) else 0)
+            // Keep collapsed icon proportional so it never gets squished at low height settings
+            val iconSize = (targetH - dp(if (cfg.notchStyle) 14 else 10)).coerceIn(dp(16), dp(22))
+            collapsedIcon?.layoutParams = (collapsedIcon?.layoutParams as LinearLayout.LayoutParams).apply {
+                width = iconSize
+                height = iconSize
+            }
         } else {
-            // Expanded dynamicSpot notification card
+            // Expanded dynamicSpot notification card (NEVER shrink below measured content height!)
             stopEqAnimation()
             collapsedRow?.visibility = View.GONE
             expandedCard?.visibility = View.VISIBLE
+
+            val compactDelta = cfg.heightDeltaDp.coerceIn(-20, 30)
+            val cardPadV = when {
+                compactDelta < -8 -> dp(10)
+                compactDelta > 10 -> dp(18)
+                else -> dp(14)
+            }
+            val cardPadTop = if (cfg.notchStyle) maxOf(cardPadV + dp(6), dp(20)) else cardPadV
+            val bodyTopMargin = if (compactDelta < -8) dp(6) else dp(10)
+            val actionsTopMargin = if (compactDelta < -8) dp(8) else dp(12)
+            val btnHeightPx = dp((38 + (compactDelta * 0.25f).roundToInt()).coerceIn(34, 46))
+
+            expandedCard?.setPadding(dp(16), cardPadTop, dp(16), cardPadV)
+            (expandedBody?.layoutParams as? LinearLayout.LayoutParams)?.let {
+                it.topMargin = bodyTopMargin
+                expandedBody?.layoutParams = it
+            }
+            (expandedActionsRow?.layoutParams as? LinearLayout.LayoutParams)?.let {
+                it.topMargin = actionsTopMargin
+                expandedActionsRow?.layoutParams = it
+            }
 
             val iconBmp = item.largeIcon ?: item.appIcon
             expandedIcon?.setImageBitmap(circularCrop(iconBmp))
@@ -731,7 +781,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
             expandedBody?.maxLines = cfg.maxTextLines
             expandedBody?.text = item.text
 
-            rebuildActionButtons(item, cfg)
+            rebuildActionButtons(item, cfg, btnHeightPx)
 
             val screenW = resources.displayMetrics.widthPixels
             val bodyW = ((screenW - dp(24)) * (cfg.maxWidthPct / 100f)).roundToInt().coerceAtLeast(dp(260))
@@ -742,15 +792,20 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 View.MeasureSpec.makeMeasureSpec(innerW, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             )
-            val measuredH = expandedCard?.measuredHeight ?: dp(136)
-            targetH = (measuredH + dp((cfg.heightDeltaDp * 0.5f).roundToInt())).coerceAtLeast(dp(96))
+            val measuredH = expandedCard?.measuredHeight ?: dp(144)
+            val extraH = if (cfg.heightDeltaDp > 0) dp((cfg.heightDeltaDp * 0.4f).roundToInt()) else 0
+            targetH = measuredH + extraH
         }
 
         // 실험실: AMOLED 번인 방지 픽셀 시프트 (±1dp 순환)
         val shiftX = if (cfg.labBurnInShift && !expanded) listOf(0, 1, 0, -1)[burnInStep] else 0
         val shiftY = if (cfg.labBurnInShift && !expanded && !cfg.notchStyle) listOf(0, 0, 1, 0)[burnInStep] else 0
         params.x = dp(cfg.offsetXDp + shiftX)
-        params.y = if (cfg.notchStyle) 0 else dp(cfg.offsetYDp + shiftY)
+        params.y = when {
+            cfg.notchStyle -> 0
+            expanded -> maxOf(dp(cfg.offsetYDp), dp(12))
+            else -> dp(cfg.offsetYDp + shiftY)
+        }
         runCatching { windowManager?.updateViewLayout(wrapper, params) }
 
         if (expanded && cfg.labAutoCollapseSec > 0) {
@@ -774,11 +829,11 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
     }
 
-    private fun rebuildActionButtons(item: SpotPayload, cfg: SpotConfig) {
+    private fun rebuildActionButtons(item: SpotPayload, cfg: SpotConfig, btnHeightPx: Int) {
         val row = expandedActionsRow ?: return
-        row.removeAllViews()
         if (!cfg.showBackgroundActions) {
             row.visibility = View.GONE
+            lastActionsSignature = null
             return
         }
         row.visibility = View.VISIBLE
@@ -792,35 +847,56 @@ class DynamicIslandOverlayService : AccessibilityService() {
             )
         }
 
+        val signature = "${item.key}|$btnHeightPx|${buttonsToShow.joinToString(",") { "${it.title}:${System.identityHashCode(it.intent)}" }}"
+        if (signature == lastActionsSignature && row.childCount == buttonsToShow.size) {
+            return
+        }
+        lastActionsSignature = signature
+        row.removeAllViews()
+
         buttonsToShow.forEachIndexed { idx, action ->
+            val labelLower = action.title.lowercase()
+            val isDismissLabel = labelLower == "닫기" || labelLower == "삭제" || labelLower == "delete" || labelLower == "dismiss"
             val isPrimary = idx == buttonsToShow.lastIndex && action.title != "닫기"
             val btn = TextView(this).apply {
                 text = action.title
                 setTextColor(if (isPrimary) Color.parseColor("#0B1520") else Color.parseColor("#F2F4F7"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 gravity = Gravity.CENTER
+                includeFontPadding = true
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                setPadding(dp(12), dp(9), dp(12), dp(9))
+                minHeight = btnHeightPx
+                setPadding(dp(10), 0, dp(10), 0)
+                isClickable = true
+                isFocusable = false
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(18).toFloat()
+                    cornerRadius = (btnHeightPx / 2f)
                     setColor(
                         if (isPrimary) Color.parseColor("#5B9FD3")
                         else Color.parseColor("#1F2329"),
                     )
                 }
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                layoutParams = LinearLayout.LayoutParams(0, btnHeightPx, 1f).apply {
                     if (idx > 0) marginStart = dp(8)
                 }
                 setOnClickListener {
                     if (action.title == "닫기") {
                         removeNotification(item.key)
                     } else if (action.intent != null) {
-                        runCatching { action.intent.send() }
-                        expanded = false
-                        refreshOverlay(animate = true)
+                        val sent = sendPendingIntent(action.intent)
+                        if (isDismissLabel) {
+                            removeNotification(item.key)
+                        } else if (sent) {
+                            expanded = false
+                            refreshOverlay(animate = true)
+                        } else {
+                            openActiveNotification()
+                        }
+                    } else if (isDismissLabel) {
+                        removeNotification(item.key)
                     } else {
                         openActiveNotification()
                     }
