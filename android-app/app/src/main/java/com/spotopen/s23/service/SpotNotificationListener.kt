@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.RemoteInput
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -12,11 +13,18 @@ import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
+import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSession
+import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -72,14 +80,283 @@ class SpotNotificationListener : NotificationListenerService() {
     private val appIconCache = LruCache<String, Bitmap>(24)
     private val appNameCache = LruCache<String, String>(32)
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var mediaSessionManager: MediaSessionManager? = null
+    private var audioManager: AudioManager? = null
+    private val trackedControllers = mutableMapOf<String, Pair<MediaController, MediaController.Callback>>()
+    private var clearAudioFallbackTask: Runnable? = null
+    private var activeSessionPkg: String? = null
+    private var fallbackAudioActive = false
+
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+        syncTrackedControllers(controllers.orEmpty())
+    }
+
+    private val audioPlaybackCallback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
+            syncActiveAudioFallback(configs)
+        }
+    }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
+        startPlaybackWatchers()
     }
 
     override fun onListenerDisconnected() {
+        stopPlaybackWatchers()
         instance = null
         super.onListenerDisconnected()
+    }
+
+    override fun onDestroy() {
+        stopPlaybackWatchers()
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
+    private fun startPlaybackWatchers() {
+        runCatching {
+            val msm = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+            mediaSessionManager = msm
+            val cn = ComponentName(this, SpotNotificationListener::class.java)
+            msm.addOnActiveSessionsChangedListener(sessionsListener, cn, mainHandler)
+            syncTrackedControllers(msm.getActiveSessions(cn))
+        }
+        runCatching {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            audioManager = am
+            am.registerAudioPlaybackCallback(audioPlaybackCallback, mainHandler)
+            syncActiveAudioFallback(am.activePlaybackConfigurations)
+        }
+    }
+
+    private fun stopPlaybackWatchers() {
+        clearAudioFallbackTask?.let { mainHandler.removeCallbacks(it) }
+        clearAudioFallbackTask = null
+        runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionsListener) }
+        trackedControllers.values.forEach { (controller, cb) ->
+            runCatching { controller.unregisterCallback(cb) }
+        }
+        trackedControllers.clear()
+        runCatching { audioManager?.unregisterAudioPlaybackCallback(audioPlaybackCallback) }
+        activeSessionPkg = null
+        fallbackAudioActive = false
+    }
+
+    fun syncActivePlaybackNow() {
+        mainHandler.post {
+            val cn = ComponentName(this, SpotNotificationListener::class.java)
+            runCatching {
+                mediaSessionManager?.getActiveSessions(cn)?.let { syncTrackedControllers(it) }
+            }
+            runCatching {
+                syncActiveAudioFallback(audioManager?.activePlaybackConfigurations)
+            }
+        }
+    }
+
+    private fun isPlayingState(state: Int?): Boolean {
+        return state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING
+    }
+
+    private fun syncTrackedControllers(controllers: List<MediaController>) {
+        val currentKeys = controllers.map { "${it.packageName}:${it.sessionToken.hashCode()}" }.toSet()
+        val staleKeys = trackedControllers.keys.filter { it !in currentKeys }
+        staleKeys.forEach { key ->
+            trackedControllers.remove(key)?.let { (ctrl, cb) ->
+                runCatching { ctrl.unregisterCallback(cb) }
+                DynamicIslandOverlayService.instance?.removeNotification(
+                    "live-session-${ctrl.packageName}",
+                    recordHistory = false,
+                )
+            }
+        }
+
+        controllers.forEach { controller ->
+            val key = "${controller.packageName}:${controller.sessionToken.hashCode()}"
+            if (!trackedControllers.containsKey(key)) {
+                val cb = object : MediaController.Callback() {
+                    override fun onPlaybackStateChanged(state: PlaybackState?) {
+                        pushOrUpdateSessionMedia(controller)
+                    }
+
+                    override fun onMetadataChanged(metadata: MediaMetadata?) {
+                        pushOrUpdateSessionMedia(controller)
+                    }
+
+                    override fun onSessionDestroyed() {
+                        DynamicIslandOverlayService.instance?.removeNotification(
+                            "live-session-${controller.packageName}",
+                            recordHistory = false,
+                        )
+                        syncActivePlaybackNow()
+                    }
+                }
+                runCatching { controller.registerCallback(cb, mainHandler) }
+                trackedControllers[key] = controller to cb
+            }
+            pushOrUpdateSessionMedia(controller)
+        }
+    }
+
+    private fun pushOrUpdateSessionMedia(controller: MediaController) {
+        val cfg = SpotPrefs.load(this)
+        val pkg = controller.packageName ?: return
+        val liveKey = "live-session-$pkg"
+        val overlay = DynamicIslandOverlayService.instance ?: return
+        if (!cfg.enabled || !cfg.pinActiveAudioEq) {
+            overlay.removeNotification(liveKey, recordHistory = false)
+            return
+        }
+        if (pkg == packageName || cfg.excludedPackages.contains(pkg)) return
+
+        val playing = isPlayingState(controller.playbackState?.state)
+        if (!playing) {
+            if (activeSessionPkg == pkg) activeSessionPkg = null
+            overlay.removeNotification(liveKey, recordHistory = false)
+            return
+        }
+
+        activeSessionPkg = pkg
+        clearFallbackAudioImmediately()
+
+        // Prefer notification-based media card if one already exists for this package
+        if (overlay.hasNotificationMediaForPackage(pkg)) {
+            overlay.promoteMediaForPackage(pkg)
+            return
+        }
+
+        val appName = appNameCache.get(pkg) ?: runCatching {
+            val info = packageManager.getApplicationInfo(pkg, 0)
+            packageManager.getApplicationLabel(info).toString()
+        }.getOrDefault(pkg.substringAfterLast('.')).also {
+            appNameCache.put(pkg, it)
+        }
+        val appIconBitmap = appIconCache.get(pkg) ?: runCatching {
+            drawableToBitmap(packageManager.getApplicationIcon(pkg), 96)
+        }.getOrNull()?.also {
+            appIconCache.put(pkg, it)
+        }
+        val meta = runCatching { controller.metadata }.getOrNull()
+        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?.takeIf { it.isNotBlank() }
+            ?: appName
+        val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?.takeIf { it.isNotBlank() }
+            ?: "오디오 · PIP 재생 중"
+        val art = runCatching {
+            meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        }.getOrNull()
+        val customAccent = cfg.appAccentColors[pkg]?.let {
+            runCatching { android.graphics.Color.parseColor(it) }.getOrNull()
+        }
+
+        overlay.pushNotification(
+            SpotPayload(
+                key = liveKey,
+                packageName = pkg,
+                appName = appName,
+                title = title,
+                text = artist,
+                timeLabel = "재생 중",
+                isSensitive = false,
+                isMedia = true,
+                isTimer = false,
+                isCall = false,
+                largeIcon = art,
+                appIcon = appIconBitmap,
+                contentIntent = runCatching { controller.sessionActivity }.getOrNull(),
+                actions = listOf(SpotAction("이전", null), SpotAction("일시정지", null), SpotAction("다음", null)),
+                accentColor = customAccent ?: 0xFF2EA067.toInt(),
+                isClearable = true,
+                silentUpdate = true,
+                mediaToken = controller.sessionToken,
+                isMediaPlaying = true,
+            ),
+        )
+    }
+
+    private fun syncActiveAudioFallback(configs: List<AudioPlaybackConfiguration>?) {
+        val cfg = SpotPrefs.load(this)
+        val overlay = DynamicIslandOverlayService.instance ?: return
+        if (!cfg.enabled || !cfg.pinActiveAudioEq || SpotPrefs.isBatterySaverActive(this, cfg)) {
+            clearFallbackAudioImmediately()
+            return
+        }
+
+        val hasMediaUsagePlaying = configs?.any { config ->
+            val usage = runCatching { config.audioAttributes?.usage }.getOrNull()
+            usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME
+        } == true
+        val musicActive = hasMediaUsagePlaying || (runCatching { audioManager?.isMusicActive }.getOrDefault(false) == true)
+
+        if (musicActive) {
+            clearAudioFallbackTask?.let { mainHandler.removeCallbacks(it) }
+            clearAudioFallbackTask = null
+            // Skip generic fallback if a real MediaSession or media notification is already active
+            val hasTrackedPlaying = trackedControllers.values.any { (ctrl, _) ->
+                isPlayingState(runCatching { ctrl.playbackState?.state }.getOrNull())
+            }
+            if (hasTrackedPlaying || overlay.hasActivePlayingMedia()) {
+                clearFallbackAudioImmediately()
+                return
+            }
+            if (!fallbackAudioActive || !overlay.hasFallbackAudio()) {
+                fallbackAudioActive = true
+                overlay.pushNotification(
+                    SpotPayload(
+                        key = "live-audio-playback",
+                        packageName = packageName,
+                        appName = "오디오 재생 중",
+                        title = "오디오 · PIP 재생 중",
+                        text = "다른 앱을 사용하는 동안 이퀄라이저를 고정합니다",
+                        timeLabel = "재생 중",
+                        isSensitive = false,
+                        isMedia = true,
+                        isTimer = false,
+                        isCall = false,
+                        largeIcon = null,
+                        appIcon = appIconCache.get(packageName) ?: runCatching {
+                            drawableToBitmap(packageManager.getApplicationIcon(packageName), 96)
+                        }.getOrNull()?.also { appIconCache.put(packageName, it) },
+                        contentIntent = null,
+                        actions = listOf(SpotAction("닫기", null)),
+                        accentColor = 0xFF2EA067.toInt(),
+                        isClearable = true,
+                        silentUpdate = true,
+                        mediaToken = null,
+                        isMediaPlaying = true,
+                    ),
+                )
+            }
+        } else if (fallbackAudioActive && clearAudioFallbackTask == null) {
+            // Short debounce so track switches / brief PIP pauses don't flicker the notch
+            val task = Runnable {
+                clearAudioFallbackTask = null
+                fallbackAudioActive = false
+                DynamicIslandOverlayService.instance?.removeNotification(
+                    "live-audio-playback",
+                    recordHistory = false,
+                )
+            }
+            clearAudioFallbackTask = task
+            mainHandler.postDelayed(task, 1400L)
+        }
+    }
+
+    private fun clearFallbackAudioImmediately() {
+        clearAudioFallbackTask?.let { mainHandler.removeCallbacks(it) }
+        clearAudioFallbackTask = null
+        if (fallbackAudioActive) {
+            fallbackAudioActive = false
+            DynamicIslandOverlayService.instance?.removeNotification(
+                "live-audio-playback",
+                recordHistory = false,
+            )
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -354,6 +631,7 @@ class SpotNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
         DynamicIslandOverlayService.instance?.removeNotification(sbn.key, recordHistory = false)
+        syncActivePlaybackNow()
     }
 
     /** Send inline RemoteInput reply directly from the expanded island/notch (#3) */

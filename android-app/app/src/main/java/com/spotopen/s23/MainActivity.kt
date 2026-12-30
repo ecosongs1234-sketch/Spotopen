@@ -29,6 +29,7 @@ import com.spotopen.s23.data.SamsungDedupHelper
 import com.spotopen.s23.data.SpotHistoryStore
 import com.spotopen.s23.data.SpotPrefs
 import com.spotopen.s23.service.DynamicIslandOverlayService
+import com.spotopen.s23.service.SpotNotificationListener
 
 /**
  * SpotOpen · Galaxy S23+ 설정 · 실험실 · 앱/기록 · 정보 화면
@@ -565,6 +566,17 @@ class MainActivity : AppCompatActivity() {
         addDivider(styleCard)
         addToggleRow(styleCard, "음악 비주얼라이저", "음악 재생 시 4단 이퀄라이저 막대 표시", cfg.showVisualizer) { v ->
             SpotPrefs.saveBoolean(this, "show_visualizer", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(true)
+        }
+        addDivider(styleCard)
+        addToggleRow(
+            styleCard,
+            "PIP · 음악 이퀄라이저 고정",
+            "PIP 영상·음악 재생 중 다른 앱에 가도 노치에 이퀄라이저 고정",
+            cfg.pinActiveAudioEq,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "pin_active_audio_eq", v)
+            SpotNotificationListener.instance?.syncActivePlaybackNow()
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
         }
         addDivider(styleCard)

@@ -82,6 +82,9 @@ data class SpotConfig(
     // 삼성 기본 팝업 중복 방지 (원클릭)
     val samsungDedupManaged: Boolean = false,
     val samsungDedupAutoRestore: Boolean = true,
+
+    // PIP 비디오·음악 재생 중 오디오 이퀄라이저 노치 고정
+    val pinActiveAudioEq: Boolean = true,
 )
 
 object SpotPrefs {
@@ -154,6 +157,7 @@ object SpotPrefs {
             appAccentColors = accentMap,
             samsungDedupManaged = sp.getBoolean("samsung_dedup_managed", base.samsungDedupManaged),
             samsungDedupAutoRestore = sp.getBoolean("samsung_dedup_auto_restore", base.samsungDedupAutoRestore),
+            pinActiveAudioEq = sp.getBoolean("pin_active_audio_eq", base.pinActiveAudioEq),
         )
     }
 
@@ -317,6 +321,7 @@ object SpotPrefs {
             put("show_progress_summary", cfg.showProgressSummary)
             put("samsung_dedup_managed", cfg.samsungDedupManaged)
             put("samsung_dedup_auto_restore", cfg.samsungDedupAutoRestore)
+            put("pin_active_audio_eq", cfg.pinActiveAudioEq)
             put(KEY_ACCENT_MAP, accentObj)
             put(KEY_EXCLUDED, excludedArr)
         }.toString(2)
@@ -339,7 +344,7 @@ object SpotPrefs {
                 "show_live_hotspot", "overall_battery_saver", "follow_system_power_save",
                 "haptic_enabled", "schedule_enabled", "schedule_auto_saver",
                 "schedule_priority_only", "vip_auto_expand", "show_progress_summary",
-                "samsung_dedup_managed", "samsung_dedup_auto_restore",
+                "samsung_dedup_managed", "samsung_dedup_auto_restore", "pin_active_audio_eq",
             )
             boolKeys.forEach { k ->
                 if (obj.has(k)) editor.putBoolean(k, obj.optBoolean(k))

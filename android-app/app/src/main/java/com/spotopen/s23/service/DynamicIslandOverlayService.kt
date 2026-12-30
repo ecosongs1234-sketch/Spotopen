@@ -152,6 +152,9 @@ class DynamicIslandOverlayService : AccessibilityService() {
         createOverlay()
         scheduleBurnInShift()
         syncTorchWatcher(SpotPrefs.load(this))
+        if (SpotPrefs.load(this).pinActiveAudioEq) {
+            SpotNotificationListener.instance?.syncActivePlaybackNow()
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -163,6 +166,9 @@ class DynamicIslandOverlayService : AccessibilityService() {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             activePackage = event.packageName?.toString()
             updateVisibilityOnly()
+            if (SpotPrefs.load(this).pinActiveAudioEq) {
+                SpotNotificationListener.instance?.syncActivePlaybackNow()
+            }
         }
     }
 
@@ -345,6 +351,41 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
     }
 
+    fun hasNotificationMediaForPackage(pkg: String): Boolean {
+        return queue.any {
+            it.isMedia &&
+                it.packageName == pkg &&
+                !it.key.startsWith("live-session-") &&
+                !it.key.startsWith("live-audio-")
+        }
+    }
+
+    fun hasActivePlayingMedia(): Boolean {
+        return queue.any { it.isMedia && resolveMediaPlaying(it) }
+    }
+
+    fun hasFallbackAudio(): Boolean {
+        return queue.any { it.key == "live-audio-playback" }
+    }
+
+    fun promoteMediaForPackage(pkg: String) {
+        mainHandler.post {
+            val cfg = SpotPrefs.load(this)
+            if (!cfg.pinActiveAudioEq) return@post
+            val idx = queue.indexOfFirst { it.isMedia && it.packageName == pkg }
+            if (idx > 0) {
+                val top = queue.firstOrNull()
+                val topIsUrgent = top != null && (top.isCall || top.isRecording || top.isFlashlight)
+                val targetIdx = if (topIsUrgent) 1 else 0
+                if (idx != targetIdx) {
+                    val mediaItem = queue.removeAt(idx)
+                    queue.add(minOf(targetIdx, queue.size), mediaItem)
+                }
+            }
+            refreshOverlay(animate = false)
+        }
+    }
+
     fun pushNotification(payload: SpotPayload) {
         mainHandler.post {
             val cfg = SpotPrefs.load(this)
@@ -353,15 +394,50 @@ class DynamicIslandOverlayService : AccessibilityService() {
             if (!isSameActiveItem && replyOpen) {
                 closeReplyBox(refresh = false)
             }
-            queue.removeAll { it.key == payload.key }
-            if (cfg.reverseOrder) {
-                queue.add(payload)
-            } else {
-                queue.add(0, payload)
+            // Deduplicate synthetic fallback items when real media/session arrives
+            if (payload.isMedia && !payload.key.startsWith("live-audio-")) {
+                queue.removeAll { it.key == "live-audio-playback" }
             }
+            if (payload.isMedia && !payload.key.startsWith("live-session-")) {
+                queue.removeAll { it.key == "live-session-${payload.packageName}" }
+            }
+            queue.removeAll { it.key == payload.key }
+
+            val topItem = queue.firstOrNull()
+            val topIsUrgent = topItem != null && (topItem.isCall || topItem.isRecording || topItem.isFlashlight)
+            val topIsPinnedPlayingAudio = cfg.pinActiveAudioEq &&
+                topItem != null &&
+                topItem.isMedia &&
+                resolveMediaPlaying(topItem)
+            val incomingIsUrgent = payload.isCall || payload.isRecording || payload.isFlashlight || payload.isVip
+            val incomingIsPlayingAudio = cfg.pinActiveAudioEq && payload.isMedia && resolveMediaPlaying(payload)
+
+            val insertedBehindPinnedAudio = topIsPinnedPlayingAudio &&
+                !payload.isMedia &&
+                !incomingIsUrgent &&
+                !expanded
+
+            when {
+                insertedBehindPinnedAudio -> {
+                    queue.add(minOf(1, queue.size), payload)
+                }
+                incomingIsPlayingAudio && topIsUrgent -> {
+                    queue.add(minOf(1, queue.size), payload)
+                }
+                incomingIsPlayingAudio -> {
+                    queue.add(0, payload)
+                }
+                cfg.reverseOrder -> {
+                    queue.add(payload)
+                }
+                else -> {
+                    queue.add(0, payload)
+                }
+            }
+
             val powerSaving = SpotPrefs.isBatterySaverActive(this, cfg)
             val lockedRestricted = isDeviceLocked() && cfg.lockscreenMode != "normal"
-            val wantAutoExpand = !lockedRestricted && (
+            val wantAutoExpand = !insertedBehindPinnedAudio && !lockedRestricted && (
                 (cfg.vipAutoExpand && payload.isVip) ||
                     (cfg.autoExpandMessages && !payload.isMedia && !payload.isTimer && !payload.isFlashlight && !payload.isHotspot)
                 )
@@ -1279,7 +1355,17 @@ class DynamicIslandOverlayService : AccessibilityService() {
             (cfg.labAutoHideLandscape && isLandscape) ||
             (cfg.hideWhenAppOpen && item != null && item.packageName == activePackage && item.packageName != packageName) ||
             (item == null && (!cfg.alwaysShowCutout || powerSaving))
-        wrapper.visibility = if (shouldHide) View.GONE else View.VISIBLE
+        val wasVisible = wrapper.visibility == View.VISIBLE
+        if (shouldHide) {
+            if (wasVisible) {
+                stopEqAnimation()
+                stopChronometer()
+                wrapper.visibility = View.GONE
+            }
+        } else if (!wasVisible) {
+            wrapper.visibility = View.VISIBLE
+            refreshOverlay(animate = false)
+        }
     }
 
     fun refreshOverlay(animate: Boolean = false) {
@@ -1407,7 +1493,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     (collapsedDot?.background as? GradientDrawable)?.setColor(item.accentColor)
                     collapsedRightSlot?.layoutParams?.width = dp(20)
                 }
-                item.isMedia && cfg.showVisualizer -> {
+                item.isMedia && (cfg.showVisualizer || cfg.pinActiveAudioEq) -> {
                     stopChronometer()
                     collapsedDot?.visibility = View.GONE
                     collapsedLabel?.visibility = View.GONE
