@@ -2,8 +2,10 @@ package com.spotopen.s23.data
 
 import android.content.Context
 import android.graphics.Color
+import android.os.PowerManager
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
 
 data class SpotConfig(
     val enabled: Boolean = true,
@@ -47,7 +49,7 @@ data class SpotConfig(
     val labAutoCollapseSec: Int = 5,
     val labStrictPrivacy: Boolean = true,
 
-    // 신규 기능 (#3 인라인 답장, #4 앱별 필터, #5 실시간 상태, #6 제스처)
+    // 인라인 답장, 실시간 상태, 제스처, 앱 필터
     val inlineReplyEnabled: Boolean = true,
     val showLiveCallTimer: Boolean = true,
     val showLiveRecording: Boolean = true,
@@ -60,17 +62,35 @@ data class SpotConfig(
     // 전체 배터리 절약 모드
     val overallBatterySaver: Boolean = false,
     val followSystemPowerSave: Boolean = true,
+
+    // 신규 기능 (#2 빈 노치 숏컷, #3 햅틱, #4 야간·집중 프로필, #5 VIP 키워드, #6 잠금화면 보안, #7 내비·배달 진행률, #8 앱별 강조색)
+    val idleDoubleTapAction: String = "none",  // "none" | "torch" | "sound_toggle" | "camera" | "preview"
+    val idleLongPressAction: String = "none",  // "none" | "torch" | "sound_toggle" | "camera" | "preview"
+    val hapticEnabled: Boolean = true,
+    val hapticStrength: String = "light",      // "light" | "medium" | "strong"
+    val scheduleEnabled: Boolean = false,
+    val scheduleStartHour: Int = 23,
+    val scheduleEndHour: Int = 7,
+    val scheduleAutoSaver: Boolean = true,
+    val schedulePriorityOnly: Boolean = true,
+    val vipKeywords: String = "가족,엄마,아빠,배달,도착,입금",
+    val vipAutoExpand: Boolean = true,
+    val lockscreenMode: String = "icon_only",  // "normal" | "icon_only" | "hide"
+    val showProgressSummary: Boolean = true,
+    val appAccentColors: Map<String, String> = emptyMap(),
 )
 
 object SpotPrefs {
     private const val PREF_NAME = "spot_open_prefs"
     private const val KEY_EXCLUDED = "excluded_packages"
+    private const val KEY_ACCENT_MAP = "app_accent_colors_json"
     private const val KEY_MUTED_PREFIX = "muted_until_"
 
     fun load(context: Context): SpotConfig {
         val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         val base = SpotConfig()
         val excluded = sp.getStringSet(KEY_EXCLUDED, emptySet())?.toSet() ?: emptySet()
+        val accentMap = loadAccentMap(sp.getString(KEY_ACCENT_MAP, "{}") ?: "{}")
         return base.copy(
             enabled = sp.getBoolean("enabled", base.enabled),
             allowTwoPopups = sp.getBoolean("allow_two_popups", base.allowTwoPopups),
@@ -114,13 +134,40 @@ object SpotPrefs {
             excludedPackages = excluded,
             overallBatterySaver = sp.getBoolean("overall_battery_saver", base.overallBatterySaver),
             followSystemPowerSave = sp.getBoolean("follow_system_power_save", base.followSystemPowerSave),
+            idleDoubleTapAction = sp.getString("idle_double_tap_action", base.idleDoubleTapAction) ?: base.idleDoubleTapAction,
+            idleLongPressAction = sp.getString("idle_long_press_action", base.idleLongPressAction) ?: base.idleLongPressAction,
+            hapticEnabled = sp.getBoolean("haptic_enabled", base.hapticEnabled),
+            hapticStrength = sp.getString("haptic_strength", base.hapticStrength) ?: base.hapticStrength,
+            scheduleEnabled = sp.getBoolean("schedule_enabled", base.scheduleEnabled),
+            scheduleStartHour = sp.getInt("schedule_start_hour", base.scheduleStartHour).coerceIn(0, 23),
+            scheduleEndHour = sp.getInt("schedule_end_hour", base.scheduleEndHour).coerceIn(0, 23),
+            scheduleAutoSaver = sp.getBoolean("schedule_auto_saver", base.scheduleAutoSaver),
+            schedulePriorityOnly = sp.getBoolean("schedule_priority_only", base.schedulePriorityOnly),
+            vipKeywords = sp.getString("vip_keywords", base.vipKeywords) ?: base.vipKeywords,
+            vipAutoExpand = sp.getBoolean("vip_auto_expand", base.vipAutoExpand),
+            lockscreenMode = sp.getString("lockscreen_mode", base.lockscreenMode) ?: base.lockscreenMode,
+            showProgressSummary = sp.getBoolean("show_progress_summary", base.showProgressSummary),
+            appAccentColors = accentMap,
         )
+    }
+
+    fun isInQuietSchedule(cfg: SpotConfig): Boolean {
+        if (!cfg.scheduleEnabled) return false
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val start = cfg.scheduleStartHour.coerceIn(0, 23)
+        val end = cfg.scheduleEndHour.coerceIn(0, 23)
+        return when {
+            start == end -> false
+            start < end -> hour in start until end
+            else -> hour >= start || hour < end
+        }
     }
 
     fun isBatterySaverActive(context: Context, cfg: SpotConfig = load(context)): Boolean {
         if (cfg.overallBatterySaver) return true
+        if (cfg.scheduleAutoSaver && isInQuietSchedule(cfg)) return true
         if (cfg.followSystemPowerSave) {
-            val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
             if (pm?.isPowerSaveMode == true) return true
         }
         return false
@@ -153,6 +200,35 @@ object SpotPrefs {
             .edit().putStringSet(KEY_EXCLUDED, emptySet()).apply()
     }
 
+    fun setAppAccentColor(context: Context, pkg: String, hexColor: String?) {
+        val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val map = loadAccentMap(sp.getString(KEY_ACCENT_MAP, "{}") ?: "{}").toMutableMap()
+        if (hexColor.isNullOrBlank()) {
+            map.remove(pkg)
+        } else {
+            map[pkg] = hexColor
+        }
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        sp.edit().putString(KEY_ACCENT_MAP, obj.toString()).apply()
+    }
+
+    private fun loadAccentMap(raw: String): Map<String, String> {
+        return runCatching {
+            val obj = JSONObject(raw)
+            val result = mutableMapOf<String, String>()
+            val iter = obj.keys()
+            while (iter.hasNext()) {
+                val key = iter.next()
+                val value = obj.optString(key).trim()
+                if (key.isNotEmpty() && Regex("^#[0-9A-Fa-f]{6}$").matches(value)) {
+                    result[key] = value
+                }
+            }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
     fun mutePackageForMs(context: Context, pkg: String, durationMs: Long) {
         val until = System.currentTimeMillis() + durationMs
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -174,9 +250,11 @@ object SpotPrefs {
         val cfg = load(context)
         val excludedArr = JSONArray()
         cfg.excludedPackages.sorted().forEach { excludedArr.put(it) }
+        val accentObj = JSONObject()
+        cfg.appAccentColors.forEach { (k, v) -> accentObj.put(k, v) }
         return JSONObject().apply {
             put("app", "SpotOpen")
-            put("schemaVersion", 2)
+            put("schemaVersion", 3)
             put("enabled", cfg.enabled)
             put("allow_two_popups", cfg.allowTwoPopups)
             put("auto_expand_messages", cfg.autoExpandMessages)
@@ -218,6 +296,20 @@ object SpotPrefs {
             put("long_press_action", cfg.longPressAction)
             put("overall_battery_saver", cfg.overallBatterySaver)
             put("follow_system_power_save", cfg.followSystemPowerSave)
+            put("idle_double_tap_action", cfg.idleDoubleTapAction)
+            put("idle_long_press_action", cfg.idleLongPressAction)
+            put("haptic_enabled", cfg.hapticEnabled)
+            put("haptic_strength", cfg.hapticStrength)
+            put("schedule_enabled", cfg.scheduleEnabled)
+            put("schedule_start_hour", cfg.scheduleStartHour)
+            put("schedule_end_hour", cfg.scheduleEndHour)
+            put("schedule_auto_saver", cfg.scheduleAutoSaver)
+            put("schedule_priority_only", cfg.schedulePriorityOnly)
+            put("vip_keywords", cfg.vipKeywords)
+            put("vip_auto_expand", cfg.vipAutoExpand)
+            put("lockscreen_mode", cfg.lockscreenMode)
+            put("show_progress_summary", cfg.showProgressSummary)
+            put(KEY_ACCENT_MAP, accentObj)
             put(KEY_EXCLUDED, excludedArr)
         }.toString(2)
     }
@@ -237,6 +329,8 @@ object SpotPrefs {
                 "lab_eco_battery_saver", "lab_strict_privacy", "inline_reply_enabled",
                 "show_live_call_timer", "show_live_recording", "show_live_flashlight",
                 "show_live_hotspot", "overall_battery_saver", "follow_system_power_save",
+                "haptic_enabled", "schedule_enabled", "schedule_auto_saver",
+                "schedule_priority_only", "vip_auto_expand", "show_progress_summary",
             )
             boolKeys.forEach { k ->
                 if (obj.has(k)) editor.putBoolean(k, obj.optBoolean(k))
@@ -245,13 +339,24 @@ object SpotPrefs {
                 "max_text_lines", "offset_x_dp", "offset_y_dp", "width_delta_dp",
                 "height_delta_dp", "corner_radius_pct", "max_width_pct",
                 "lab_spam_cooldown_sec", "lab_auto_collapse_sec",
+                "schedule_start_hour", "schedule_end_hour",
             )
             intKeys.forEach { k ->
                 if (obj.has(k)) editor.putInt(k, obj.optInt(k))
             }
-            val strKeys = listOf("color_mode", "swipe_action", "long_press_action")
+            val strKeys = listOf(
+                "color_mode", "swipe_action", "long_press_action",
+                "idle_double_tap_action", "idle_long_press_action",
+                "haptic_strength", "vip_keywords", "lockscreen_mode",
+            )
             strKeys.forEach { k ->
                 if (obj.has(k)) editor.putString(k, obj.optString(k))
+            }
+            if (obj.has(KEY_ACCENT_MAP)) {
+                val mapObj = obj.optJSONObject(KEY_ACCENT_MAP)
+                if (mapObj != null) {
+                    editor.putString(KEY_ACCENT_MAP, mapObj.toString())
+                }
             }
             if (obj.has(KEY_EXCLUDED)) {
                 val arr = obj.optJSONArray(KEY_EXCLUDED)

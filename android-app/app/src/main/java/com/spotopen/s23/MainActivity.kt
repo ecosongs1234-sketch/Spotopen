@@ -47,6 +47,15 @@ class MainActivity : AppCompatActivity() {
     private val accentOrange = Color.parseColor("#E07A3A")
     private val accentViolet = Color.parseColor("#8B6BD6")
     private val accentRed = Color.parseColor("#E05252")
+    private val appAccentSwatches = listOf<String?>(
+        null,
+        "#3B82F6",
+        "#2EA067",
+        "#E07A3A",
+        "#8B6BD6",
+        "#E05252",
+        "#EAB308",
+    )
 
     private var currentTab = "settings" // "settings" | "lab" | "apps" | "info"
     private lateinit var contentContainer: LinearLayout
@@ -233,6 +242,7 @@ class MainActivity : AppCompatActivity() {
             Triple("통화", "call", "#2EA067"),
             Triple("녹음", "recording", "#E05252"),
             Triple("손전등", "flashlight", "#E07A3A"),
+            Triple("배달", "delivery", "#EAB308"),
         )
         testCard.addView(buildPreviewButtonRow(testRow1, topPadDp = 12, bottomPadDp = 4))
         testCard.addView(buildPreviewButtonRow(testRow2, topPadDp = 4, bottomPadDp = 12))
@@ -240,13 +250,15 @@ class MainActivity : AppCompatActivity() {
 
         // 전체 배터리 절약 모드 카드
         val saverActive = SpotPrefs.isBatterySaverActive(this, cfg)
+        val inSchedule = SpotPrefs.isInQuietSchedule(cfg)
         addSectionTitle("배터리 절약 모드")
         val saverCard = createCard()
         saverCard.addView(TextView(this).apply {
-            text = if (saverActive) {
-                if (cfg.overallBatterySaver) "현재 작동 중 · 수동 절약 모드" else "현재 작동 중 · 갤럭시 절전 모드 연동"
-            } else {
-                "현재 일반 모드 · 모든 애니메이션 및 감지 활성"
+            text = when {
+                cfg.overallBatterySaver -> "현재 작동 중 · 수동 절약 모드"
+                cfg.scheduleAutoSaver && inSchedule -> "현재 작동 중 · 야간·집중 프로필 자동 절약"
+                saverActive -> "현재 작동 중 · 갤럭시 절전 모드 연동"
+                else -> "현재 일반 모드 · 모든 애니메이션 및 감지 활성"
             }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -344,6 +356,196 @@ class MainActivity : AppCompatActivity() {
             renderTabs()
         }
         contentContainer.addView(gestureCard)
+
+        // 빈 노치 숏컷 (#2)
+        addSectionTitle("빈 노치 숏컷")
+        val idleShortcutCard = createCard()
+        val idleOptions = listOf(
+            "none" to "없음",
+            "torch" to "손전등",
+            "sound_toggle" to "진동전환",
+            "camera" to "카메라",
+            "preview" to "테스트",
+        )
+        addChoiceRow(idleShortcutCard, "더블탭 (대기 상태)", idleOptions, cfg.idleDoubleTapAction) { picked ->
+            SpotPrefs.saveString(this, "idle_double_tap_action", picked)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+            renderTabs()
+        }
+        addDivider(idleShortcutCard)
+        addChoiceRow(idleShortcutCard, "길게 누르기 (대기 상태)", idleOptions, cfg.idleLongPressAction) { picked ->
+            SpotPrefs.saveString(this, "idle_long_press_action", picked)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+            renderTabs()
+        }
+        if (cfg.idleDoubleTapAction != "none" || cfg.idleLongPressAction != "none") {
+            idleShortcutCard.addView(TextView(this).apply {
+                text = "숏컷 사용 중에는 대기 중 상단 터치 통과보다 노치 숏컷 터치가 우선됩니다."
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(muted)
+                setPadding(dp(18), 0, dp(18), dp(14))
+            })
+        }
+        contentContainer.addView(idleShortcutCard)
+
+        // 진동 · 보안 · 진행률 (#3, #6, #7)
+        addSectionTitle("진동 · 보안 · 진행률")
+        val feedbackCard = createCard()
+        addToggleRow(
+            feedbackCard,
+            "미세 햅틱 피드백",
+            "확장·접기·스와이프·숏컷 시 부드러운 선형 진동",
+            cfg.hapticEnabled,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "haptic_enabled", v)
+        }
+        addDivider(feedbackCard)
+        val hapticOptions = listOf(
+            "light" to "약",
+            "medium" to "중",
+            "strong" to "강",
+        )
+        addChoiceRow(feedbackCard, "진동 강도", hapticOptions, cfg.hapticStrength) { picked ->
+            SpotPrefs.saveString(this, "haptic_strength", picked)
+            renderTabs()
+        }
+        addDivider(feedbackCard)
+        val lockOptions = listOf(
+            "normal" to "일반",
+            "icon_only" to "아이콘만",
+            "hide" to "숨김",
+        )
+        addChoiceRow(feedbackCard, "잠금화면 프라이버시", lockOptions, cfg.lockscreenMode) { picked ->
+            SpotPrefs.saveString(this, "lockscreen_mode", picked)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+            renderTabs()
+        }
+        addDivider(feedbackCard)
+        addToggleRow(
+            feedbackCard,
+            "내비·배달 진행률 표시",
+            "배달·길안내 알림에 진행 막대와 % 요약 표시",
+            cfg.showProgressSummary,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "show_progress_summary", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+        }
+        contentContainer.addView(feedbackCard)
+
+        // 야간 · 집중 자동 프로필 (#4)
+        addSectionTitle("야간 · 집중 자동 프로필")
+        val scheduleCard = createCard()
+        scheduleCard.addView(TextView(this).apply {
+            text = when {
+                !cfg.scheduleEnabled -> "현재 꺼짐 · 지정 시간대 자동 전환 비활성"
+                inSchedule -> "현재 적용 중 · ${cfg.scheduleStartHour}시 ~ ${cfg.scheduleEndHour}시 야간·집중 모드"
+                else -> "대기 중 · 매일 ${cfg.scheduleStartHour}시 ~ ${cfg.scheduleEndHour}시 자동 실행"
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(if (inSchedule) accentViolet else muted)
+            setPadding(dp(18), dp(14), dp(18), dp(6))
+        })
+        addToggleRow(
+            scheduleCard,
+            "자동 프로필 사용",
+            "매일 설정한 시간대에 절약·우선 알림 규칙 자동 적용",
+            cfg.scheduleEnabled,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "schedule_enabled", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+            renderTabs()
+        }
+        addDivider(scheduleCard)
+        addSliderRow(scheduleCard, "시작 시각", cfg.scheduleStartHour, 23, unit = "시") { v ->
+            SpotPrefs.saveInt(this, "schedule_start_hour", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+        }
+        addDivider(scheduleCard)
+        addSliderRow(scheduleCard, "종료 시각", cfg.scheduleEndHour, 23, unit = "시") { v ->
+            SpotPrefs.saveInt(this, "schedule_end_hour", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+        }
+        addDivider(scheduleCard)
+        addToggleRow(
+            scheduleCard,
+            "자동 배터리 절약 모드",
+            "해당 시간대에 애니메이션과 대기 표시를 자동으로 중지",
+            cfg.scheduleAutoSaver,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "schedule_auto_saver", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+            renderTabs()
+        }
+        addDivider(scheduleCard)
+        addToggleRow(
+            scheduleCard,
+            "우선·실시간 알림만 허용",
+            "통화·타이머·음악·VIP 키워드 알림만 팝업 표시",
+            cfg.schedulePriorityOnly,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "schedule_priority_only", v)
+        }
+        contentContainer.addView(scheduleCard)
+
+        // VIP 우선 키워드 (#5)
+        addSectionTitle("VIP 우선 키워드")
+        val vipCard = createCard()
+        vipCard.addView(TextView(this).apply {
+            text = "쉼표(,)로 구분된 단어가 포함된 알림은 도배 방지와 야간 모드를 통과하며 골드 테두리로 강조됩니다."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setTextColor(muted)
+            setPadding(dp(18), dp(14), dp(18), dp(8))
+        })
+        val vipRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(4), dp(16), dp(14))
+        }
+        val vipInput = EditText(this).apply {
+            hint = "가족,엄마,아빠,배달,도착,입금"
+            setHintTextColor(Color.parseColor("#71717A"))
+            setTextColor(white)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setText(cfg.vipKeywords)
+            maxLines = 2
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = cardDrawable("#1E1E22", "#2A2A30", 11)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val vipSaveBtn = TextView(this).apply {
+            text = "저장"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(black)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            background = cardDrawable("#EAB308", "#EAB308", 11)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginStart = dp(8)
+            }
+            setOnClickListener {
+                SpotPrefs.saveString(this@MainActivity, "vip_keywords", vipInput.text.toString().trim())
+                Toast.makeText(this@MainActivity, "VIP 키워드를 저장했습니다", Toast.LENGTH_SHORT).show()
+            }
+        }
+        vipRow.addView(vipInput)
+        vipRow.addView(vipSaveBtn)
+        vipCard.addView(vipRow)
+        addDivider(vipCard)
+        addToggleRow(
+            vipCard,
+            "VIP 알림 자동 확장",
+            "VIP 키워드가 포함된 알림은 도착 즉시 펼쳐서 보여줍니다",
+            cfg.vipAutoExpand,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "vip_auto_expand", v)
+        }
+        contentContainer.addView(vipCard)
 
         // 표시 방식 카드
         addSectionTitle("표시 방식")
@@ -708,7 +910,9 @@ class MainActivity : AppCompatActivity() {
     private fun populateAppFilterRows() {
         val container = appListContainer ?: return
         val apps = cachedApps ?: return
-        val excluded = SpotPrefs.load(this).excludedPackages
+        val cfg = SpotPrefs.load(this)
+        val excluded = cfg.excludedPackages
+        val accentMap = cfg.appAccentColors
         val q = appSearchQuery.trim().lowercase()
         val filtered = if (q.isEmpty()) apps else apps.filter {
             it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
@@ -729,6 +933,46 @@ class MainActivity : AppCompatActivity() {
             addToggleRow(container, app.label, app.packageName, isEnabled) { enabled ->
                 SpotPrefs.setPackageExcluded(this, app.packageName, !enabled)
             }
+            val selectedHex = accentMap[app.packageName]
+            val swatchRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(18), 0, dp(18), dp(14))
+            }
+            swatchRow.addView(TextView(this).apply {
+                text = "강조색"
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(Color.parseColor("#71717A"))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    marginEnd = dp(10)
+                }
+            })
+            appAccentSwatches.forEachIndexed { sIdx, hex ->
+                val isSelected = if (hex == null) selectedHex.isNullOrBlank() else selectedHex.equals(hex, ignoreCase = true)
+                val dot = View(this).apply {
+                    contentDescription = hex ?: "기본 색"
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(if (hex == null) Color.parseColor("#1E1E22") else Color.parseColor(hex))
+                        when {
+                            isSelected -> setStroke(dp(2), white)
+                            hex == null -> setStroke(dp(1), Color.parseColor("#52525B"))
+                        }
+                    }
+                    layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply {
+                        if (sIdx > 0) marginStart = dp(8)
+                    }
+                    setOnClickListener {
+                        SpotPrefs.setAppAccentColor(this@MainActivity, app.packageName, hex)
+                        populateAppFilterRows()
+                    }
+                }
+                swatchRow.addView(dot)
+            }
+            container.addView(swatchRow)
         }
     }
 
@@ -788,6 +1032,17 @@ class MainActivity : AppCompatActivity() {
         }
         contentContainer.addView(backupCard)
 
+        addSectionTitle("빠른 설정 타일 안내")
+        val tileCard = createCard()
+        tileCard.addView(TextView(this).apply {
+            text = "상단 빠른 설정창을 내려 편집(+)을 누르면 'SpotOpen' 켜기/끄기 타일과 'Spot 절약' 타일을 추가해 한 번에 제어할 수 있습니다."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setTextColor(muted)
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+        })
+        contentContainer.addView(tileCard)
+
         addSectionTitle("개인정보 안전 안내")
         val aboutCard = createCard()
         aboutCard.addView(TextView(this).apply {
@@ -820,15 +1075,18 @@ class MainActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
+        val textSp = if (options.size >= 5) 11f else 12f
         options.forEachIndexed { idx, (value, title) ->
             val active = value == selectedValue
             val chip = TextView(this).apply {
                 text = title
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp)
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 setTextColor(if (active) white else muted)
-                setPadding(dp(6), dp(9), dp(6), dp(9))
+                setPadding(dp(4), dp(9), dp(4), dp(9))
                 background = cardDrawable(
                     if (active) "#3B82F6" else "#1E1E22",
                     if (active) "#3B82F6" else "#2A2A30",

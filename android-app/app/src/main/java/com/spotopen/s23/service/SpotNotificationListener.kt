@@ -59,6 +59,10 @@ data class SpotPayload(
     val isHotspot: Boolean = false,
     val isFlashlight: Boolean = false,
     val chronometerStartMs: Long = 0L,
+    val isVip: Boolean = false,
+    val progress: Int = -1,
+    val progressMax: Int = 0,
+    val isProgressNavDelivery: Boolean = false,
 )
 
 class SpotNotificationListener : NotificationListenerService() {
@@ -138,6 +142,25 @@ class SpotNotificationListener : NotificationListenerService() {
             if (SpotPrefs.isPackageTemporarilyMuted(this, pkg)) return
         }
 
+        // VIP 키워드 판별 (#5)
+        val vipTerms = cfg.vipKeywords.split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val appName = appNameCache.get(pkg) ?: runCatching {
+            val info = packageManager.getApplicationInfo(pkg, 0)
+            packageManager.getApplicationLabel(info).toString()
+        }.getOrDefault(pkg.substringAfterLast('.')).also {
+            appNameCache.put(pkg, it)
+        }
+        val haystack = "$appName $rawTitle $rawText"
+        val isVip = vipTerms.any { term -> haystack.contains(term, ignoreCase = true) }
+
+        // 시간대별 자동 프로필: 야간·집중 우선 알림만 통과 (#4)
+        val inQuietMode = SpotPrefs.isInQuietSchedule(cfg)
+        if (inQuietMode && cfg.schedulePriorityOnly && !isLiveSystem && !isTimer && !isMedia && !isVip) {
+            return
+        }
+
         val powerSaving = SpotPrefs.isBatterySaverActive(this, cfg)
 
         // 제거할 수 없는 상주 알림 필터 (전체 절약 모드에서는 상주 알림을 항상 필터링)
@@ -145,22 +168,15 @@ class SpotNotificationListener : NotificationListenerService() {
 
         if (rawTitle.isBlank() && rawText.isBlank()) return
 
-        // 실험실: 단톡방/도배 알림 쿨다운 체크 (전체 절약 모드에서는 최소 8초 적용)
+        // 실험실: 단톡방/도배 알림 쿨다운 체크 (VIP·음악·타이머·실시간 상태 제외)
         val effectiveCooldownSec = if (powerSaving) maxOf(cfg.labSpamCooldownSec, 8) else cfg.labSpamCooldownSec
         val now = System.currentTimeMillis()
         val lastAt = lastAlertByPkg[pkg] ?: 0L
-        val isMutedByCooldown = !isMedia && !isTimer && !isLiveSystem &&
+        val isMutedByCooldown = !isVip && !isMedia && !isTimer && !isLiveSystem &&
             effectiveCooldownSec > 0 &&
             (now - lastAt) < (effectiveCooldownSec * 1000L)
         if (!isMutedByCooldown) {
             lastAlertByPkg[pkg] = now
-        }
-
-        val appName = appNameCache.get(pkg) ?: runCatching {
-            val info = packageManager.getApplicationInfo(pkg, 0)
-            packageManager.getApplicationLabel(info).toString()
-        }.getOrDefault(pkg.substringAfterLast('.')).also {
-            appNameCache.put(pkg, it)
         }
 
         val baseSensitive = notification.visibility == Notification.VISIBILITY_SECRET ||
@@ -259,11 +275,44 @@ class SpotNotificationListener : NotificationListenerService() {
             else -> 0L
         }
 
+        // 내비·배달 진행률 요약 추출 (#7)
+        val progressMax = if (cfg.showProgressSummary) extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) else 0
+        val progressIndeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+        val rawProgress = if (cfg.showProgressSummary && progressMax > 0 && !progressIndeterminate) {
+            extras.getInt(Notification.EXTRA_PROGRESS, -1).coerceIn(0, progressMax)
+        } else {
+            -1
+        }
+        val pkgLower = pkg.lowercase()
+        val isProgressNavDelivery = rawProgress >= 0 && progressMax > 0 && (
+            pkgLower.contains("tmap") ||
+                pkgLower.contains("kakaonavi") ||
+                pkgLower.contains("baemin") ||
+                pkgLower.contains("coupang") ||
+                pkgLower.contains("yogiyo") ||
+                pkgLower.contains("naver") ||
+                pkgLower.contains("maps") ||
+                lowerAll.contains("배달") ||
+                lowerAll.contains("내비") ||
+                lowerAll.contains("도착") ||
+                lowerAll.contains("조리") ||
+                lowerAll.contains("km")
+            )
+
+        // 앱별 강조색 직접 지정 (#8)
+        val customAccentHex = cfg.appAccentColors[pkg]
+        val customAccent = customAccentHex?.let {
+            runCatching { android.graphics.Color.parseColor(it) }.getOrNull()
+        }
+
         val timeFormat = android.text.format.DateFormat.format("HH:mm", sbn.postTime).toString()
         val accent = when {
+            customAccent != null -> customAccent
+            isVip -> 0xFFEAB308.toInt()
             isHotspot -> 0xFF3B82F6.toInt()
             isRecording -> 0xFFE05252.toInt()
             isCall -> 0xFF2EA067.toInt()
+            isProgressNavDelivery -> 0xFFE07A3A.toInt()
             notification.color != Notification.COLOR_DEFAULT -> notification.color or 0xFF000000.toInt()
             else -> 0xFF2EA067.toInt()
         }
@@ -294,6 +343,10 @@ class SpotNotificationListener : NotificationListenerService() {
                 isHotspot = isHotspot,
                 isFlashlight = false,
                 chronometerStartMs = chronometerStartMs,
+                isVip = isVip,
+                progress = rawProgress,
+                progressMax = progressMax,
+                isProgressNavDelivery = isProgressNavDelivery,
             )
         )
     }

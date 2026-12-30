@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.ActivityOptions
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -23,17 +24,20 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.Settings
 import android.text.InputType
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -86,6 +90,9 @@ class DynamicIslandOverlayService : AccessibilityService() {
     private var expandedTitle: TextView? = null
     private var expandedMeta: TextView? = null
     private var expandedBody: TextView? = null
+    private var progressTrack: LinearLayout? = null
+    private var progressFill: View? = null
+    private var progressRest: View? = null
     private var expandedActionsRow: LinearLayout? = null
 
     // Inline RemoteInput reply row (#3)
@@ -136,6 +143,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
     private var touchStartX = 0f
     private var touchStartY = 0f
     private var downTime = 0L
+    private var lastIdleTapMs = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -182,12 +190,11 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
     }
 
-    private fun registerTorchWatcher() {
-        if (torchRegistered) return
-        runCatching {
-            val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            cameraManager = cm
-            torchCameraId = cm.cameraIdList.firstOrNull { id ->
+    private fun ensureTorchCameraId(): String? {
+        torchCameraId?.let { return it }
+        return runCatching {
+            val cm = cameraManager ?: (getSystemService(Context.CAMERA_SERVICE) as CameraManager).also { cameraManager = it }
+            cm.cameraIdList.firstOrNull { id ->
                 val chars = cm.getCameraCharacteristics(id)
                 val hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
                 val isBack = chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
@@ -195,6 +202,15 @@ class DynamicIslandOverlayService : AccessibilityService() {
             } ?: cm.cameraIdList.firstOrNull { id ->
                 cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
             }
+        }.getOrNull().also { torchCameraId = it }
+    }
+
+    private fun registerTorchWatcher() {
+        if (torchRegistered) return
+        runCatching {
+            val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            cameraManager = cm
+            ensureTorchCameraId()
             cm.registerTorchCallback(torchCallback, mainHandler)
             torchRegistered = true
         }
@@ -241,12 +257,92 @@ class DynamicIslandOverlayService : AccessibilityService() {
     }
 
     private fun turnOffFlashlight() {
-        val id = torchCameraId
+        val id = ensureTorchCameraId()
         if (id != null) {
-            runCatching { cameraManager?.setTorchMode(id, false) }
+            runCatching {
+                val cm = cameraManager ?: (getSystemService(Context.CAMERA_SERVICE) as CameraManager)
+                cm.setTorchMode(id, false)
+            }
         }
         torchEnabled = false
         removeNotification("live-flashlight", recordHistory = false)
+    }
+
+    private fun toggleFlashlight() {
+        val id = ensureTorchCameraId()
+        if (id == null) {
+            Toast.makeText(this, "플래시를 사용할 수 없습니다", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val next = !torchEnabled
+        val ok = runCatching {
+            val cm = cameraManager ?: (getSystemService(Context.CAMERA_SERVICE) as CameraManager)
+            cm.setTorchMode(id, next)
+            true
+        }.getOrDefault(false)
+        if (ok) {
+            torchEnabled = next
+            if (!torchRegistered) {
+                Toast.makeText(this, if (next) "손전등 켜짐" else "손전등 꺼짐", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun isDeviceLocked(): Boolean {
+        return (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
+    }
+
+    private fun triggerHaptic(cfg: SpotConfig = SpotPrefs.load(this), forceStrong: Boolean = false) {
+        if (!cfg.hapticEnabled || SpotPrefs.isBatterySaverActive(this, cfg)) return
+        val constant = when {
+            forceStrong || cfg.hapticStrength == "strong" -> HapticFeedbackConstants.LONG_PRESS
+            cfg.hapticStrength == "medium" -> HapticFeedbackConstants.VIRTUAL_KEY
+            else -> HapticFeedbackConstants.CLOCK_TICK
+        }
+        mainPill?.performHapticFeedback(constant)
+    }
+
+    private fun runIdleShortcut(action: String, cfg: SpotConfig) {
+        when (action) {
+            "torch" -> {
+                triggerHaptic(cfg)
+                toggleFlashlight()
+            }
+            "sound_toggle" -> {
+                triggerHaptic(cfg)
+                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+                val nextMode = if (am.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+                    AudioManager.RINGER_MODE_VIBRATE
+                } else {
+                    AudioManager.RINGER_MODE_NORMAL
+                }
+                val changed = runCatching {
+                    am.ringerMode = nextMode
+                    true
+                }.getOrDefault(false)
+                if (changed) {
+                    Toast.makeText(
+                        this,
+                        if (nextMode == AudioManager.RINGER_MODE_NORMAL) "벨소리 모드" else "진동 모드",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+            "camera" -> {
+                triggerHaptic(cfg)
+                runCatching {
+                    val camIntent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(camIntent)
+                }
+            }
+            "preview" -> {
+                triggerHaptic(cfg)
+                previewSample("message")
+            }
+            else -> Unit
+        }
     }
 
     fun pushNotification(payload: SpotPayload) {
@@ -264,10 +360,15 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 queue.add(0, payload)
             }
             val powerSaving = SpotPrefs.isBatterySaverActive(this, cfg)
+            val lockedRestricted = isDeviceLocked() && cfg.lockscreenMode != "normal"
+            val wantAutoExpand = !lockedRestricted && (
+                (cfg.vipAutoExpand && payload.isVip) ||
+                    (cfg.autoExpandMessages && !payload.isMedia && !payload.isTimer && !payload.isFlashlight && !payload.isHotspot)
+                )
             // Do not re-bounce or restart morph animation when an existing media/timer notification updates or battery saver is active
             val shouldAnimate = !payload.silentUpdate && !isSameActiveItem && !powerSaving
             if (shouldAnimate) {
-                if (cfg.autoExpandMessages && !payload.isMedia && !payload.isTimer && !payload.isFlashlight && !payload.isHotspot) {
+                if (wantAutoExpand) {
                     expanded = true
                     if (cfg.labAutoCollapseSec > 0) {
                         scheduleAutoCollapse(cfg.labAutoCollapseSec * 1000L)
@@ -275,7 +376,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 } else if (!expanded) {
                     pulseCollapsed()
                 }
-            } else if (!payload.silentUpdate && !isSameActiveItem && cfg.autoExpandMessages && !payload.isMedia && !payload.isTimer && !payload.isFlashlight && !payload.isHotspot) {
+            } else if (!payload.silentUpdate && !isSameActiveItem && wantAutoExpand) {
                 expanded = true
             }
             refreshOverlay(animate = shouldAnimate)
@@ -406,6 +507,27 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 accentColor = 0xFFE07A3A.toInt(),
                 isClearable = true,
                 isFlashlight = true,
+            )
+            "delivery" -> SpotPayload(
+                key = "preview-delivery",
+                packageName = packageName,
+                appName = "배달의민족",
+                title = "라이더가 이동 중이에요",
+                text = "도착 예정 약 8분 · 조리 완료 후 출발했습니다",
+                timeLabel = "68%",
+                isSensitive = false,
+                isMedia = false,
+                isTimer = false,
+                isCall = false,
+                largeIcon = null,
+                appIcon = createCircleBadgeBitmap("#E07A3A", "배"),
+                contentIntent = null,
+                actions = listOf(SpotAction("지도 보기", null), SpotAction("닫기", null)),
+                accentColor = 0xFFE07A3A.toInt(),
+                isClearable = true,
+                progress = 68,
+                progressMax = 100,
+                isProgressNavDelivery = true,
             )
             else -> SpotPayload(
                 key = "preview-msg-$now",
@@ -589,6 +711,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 bottomMargin = -dp(8)
             }
             setOnClickListener {
+                triggerHaptic()
                 queue.firstOrNull()?.let { item ->
                     if (item.isFlashlight && !item.key.startsWith("preview-")) {
                         turnOffFlashlight()
@@ -629,6 +752,36 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 topMargin = dp(10)
             }
         }
+
+        val pTrack = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 100f
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(3).toFloat()
+                setColor(Color.parseColor("#2A2A30"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(5),
+            ).apply {
+                topMargin = dp(10)
+            }
+        }
+        val pFill = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(3).toFloat()
+                setColor(Color.parseColor("#E07A3A"))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 50f)
+        }
+        val pRest = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 50f)
+        }
+        pTrack.addView(pFill)
+        pTrack.addView(pRest)
 
         val eActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -703,6 +856,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
 
         eCard.addView(headerRow)
         eCard.addView(eBody)
+        eCard.addView(pTrack)
         eCard.addView(rRow)
         eCard.addView(eActions)
 
@@ -736,27 +890,51 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     val dy = event.rawY - touchStartY
                     val dt = System.currentTimeMillis() - downTime
                     val curCfg = SpotPrefs.load(this)
+                    val lockedIconOnly = isDeviceLocked() && curCfg.lockscreenMode == "icon_only"
                     when {
+                        queue.isEmpty() -> {
+                            if (abs(dx) < dp(12) && abs(dy) < dp(12)) {
+                                if (dt > 450L && curCfg.idleLongPressAction != "none") {
+                                    runIdleShortcut(curCfg.idleLongPressAction, curCfg)
+                                } else {
+                                    val now = System.currentTimeMillis()
+                                    if (curCfg.idleDoubleTapAction != "none" && now - lastIdleTapMs < 320L) {
+                                        lastIdleTapMs = 0L
+                                        runIdleShortcut(curCfg.idleDoubleTapAction, curCfg)
+                                    } else {
+                                        lastIdleTapMs = now
+                                    }
+                                }
+                            }
+                        }
                         abs(dx) > dp(46) && !replyOpen -> {
+                            triggerHaptic(curCfg)
                             runGestureAction(curCfg.swipeAction)
                         }
                         dy < -dp(22) && expanded -> {
+                            triggerHaptic(curCfg)
                             closeReplyBox(refresh = false)
                             expanded = false
                             refreshOverlay(animate = true)
                         }
-                        dy > dp(22) && !expanded && queue.isNotEmpty() -> {
-                            expanded = true
-                            refreshOverlay(animate = true)
+                        dy > dp(22) && !expanded -> {
+                            if (!lockedIconOnly) {
+                                triggerHaptic(curCfg)
+                                expanded = true
+                                refreshOverlay(animate = true)
+                            }
                         }
                         abs(dx) < dp(12) && abs(dy) < dp(12) -> {
-                            if (queue.isEmpty()) {
-                                previewSample("message")
-                            } else if (dt > 450L && !expanded) {
+                            if (dt > 450L && !expanded) {
+                                triggerHaptic(curCfg, forceStrong = true)
                                 runGestureAction(curCfg.longPressAction)
                             } else if (expanded) {
-                                if (!replyOpen) openActiveNotification()
-                            } else {
+                                if (!replyOpen) {
+                                    triggerHaptic(curCfg)
+                                    openActiveNotification()
+                                }
+                            } else if (!lockedIconOnly) {
+                                triggerHaptic(curCfg)
                                 expanded = true
                                 refreshOverlay(animate = true)
                             }
@@ -784,6 +962,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
             }
             setOnClickListener {
                 if (queue.size >= 2) {
+                    triggerHaptic()
                     closeReplyBox(refresh = false)
                     val first = queue.removeAt(0)
                     queue.add(first)
@@ -833,6 +1012,9 @@ class DynamicIslandOverlayService : AccessibilityService() {
         expandedTitle = eTitle
         expandedMeta = eMeta
         expandedBody = eBody
+        progressTrack = pTrack
+        progressFill = pFill
+        progressRest = pRest
         expandedActionsRow = eActions
         replyRow = rRow
         replyInput = rInput
@@ -1089,9 +1271,11 @@ class DynamicIslandOverlayService : AccessibilityService() {
         val wrapper = rootWrapper ?: return
         val cfg = SpotPrefs.load(this)
         val powerSaving = SpotPrefs.isBatterySaverActive(this, cfg)
+        val lockedHide = isDeviceLocked() && cfg.lockscreenMode == "hide"
         val item = queue.firstOrNull()
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val shouldHide = !cfg.enabled ||
+            lockedHide ||
             (cfg.labAutoHideLandscape && isLandscape) ||
             (cfg.hideWhenAppOpen && item != null && item.packageName == activePackage && item.packageName != packageName) ||
             (item == null && (!cfg.alwaysShowCutout || powerSaving))
@@ -1107,6 +1291,21 @@ class DynamicIslandOverlayService : AccessibilityService() {
         syncTorchWatcher(cfg)
         val item = queue.firstOrNull()
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val isLocked = isDeviceLocked()
+        val lockedIconOnly = isLocked && cfg.lockscreenMode == "icon_only"
+
+        // 잠금화면 숨김 모드
+        if (isLocked && cfg.lockscreenMode == "hide") {
+            stopEqAnimation()
+            stopChronometer()
+            wrapper.visibility = View.GONE
+            return
+        }
+
+        if (lockedIconOnly && expanded) {
+            closeReplyBox(refresh = false)
+            expanded = false
+        }
 
         // 실험실: 유튜브·게임 가로 전체 화면 자동 숨김
         if (cfg.labAutoHideLandscape && isLandscape) {
@@ -1135,7 +1334,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         val isNotchCollapsed = cfg.notchStyle && !expanded
         val notchEarPx = if (isNotchCollapsed) dp(12) else 0
         val notchDropPx = if (isNotchCollapsed) dp(cfg.offsetYDp.coerceIn(0, 32)) else 0
-        val bgSig = "${cfg.notchStyle}|$expanded|${cfg.cornerRadiusPct}|${cfg.colorMode}|${item?.accentColor}|${item?.isMedia}"
+        val bgSig = "${cfg.notchStyle}|$expanded|${cfg.cornerRadiusPct}|${cfg.colorMode}|${item?.accentColor}|${item?.isMedia}|${item?.isVip}"
         if (bgSig != lastBgSignature) {
             lastBgSignature = bgSig
             pill.background = buildSolidBackground(cfg, expanded, item)
@@ -1152,7 +1351,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
         if (!replyOpen) {
             flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         }
-        if (cfg.labPassThroughIdle && item == null) {
+        val hasIdleShortcut = cfg.idleDoubleTapAction != "none" || cfg.idleLongPressAction != "none"
+        if (cfg.labPassThroughIdle && item == null && !hasIdleShortcut) {
             flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
         params.flags = flags
@@ -1196,7 +1396,17 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 collapsedIcon?.setImageBitmap(circularCrop(iconBmp))
             }
 
+            val hasProgress = cfg.showProgressSummary && item.progress >= 0 && item.progressMax > 0
             when {
+                lockedIconOnly -> {
+                    stopEqAnimation()
+                    stopChronometer()
+                    eqContainer?.visibility = View.GONE
+                    collapsedLabel?.visibility = View.GONE
+                    collapsedDot?.visibility = View.VISIBLE
+                    (collapsedDot?.background as? GradientDrawable)?.setColor(item.accentColor)
+                    collapsedRightSlot?.layoutParams?.width = dp(20)
+                }
                 item.isMedia && cfg.showVisualizer -> {
                     stopChronometer()
                     collapsedDot?.visibility = View.GONE
@@ -1219,6 +1429,17 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     collapsedLabel?.setTextColor(item.accentColor)
                     collapsedRightSlot?.layoutParams?.width = dp(42)
                     startChronometer(item)
+                }
+                hasProgress -> {
+                    stopEqAnimation()
+                    stopChronometer()
+                    collapsedDot?.visibility = View.GONE
+                    eqContainer?.visibility = View.GONE
+                    collapsedLabel?.visibility = View.VISIBLE
+                    val pct = ((item.progress * 100f) / item.progressMax).roundToInt().coerceIn(0, 100)
+                    collapsedLabel?.text = "${pct}%"
+                    collapsedLabel?.setTextColor(item.accentColor)
+                    collapsedRightSlot?.layoutParams?.width = dp(38)
                 }
                 item.isTimer || item.isFlashlight || item.isHotspot -> {
                     stopEqAnimation()
@@ -1252,7 +1473,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
             val padH = if (cfg.notchStyle) dp(12) else dp(8)
             collapsedRow?.setPadding(padH, padTop, padH, padBottom)
 
-            val hasWideLabel = item.isTimer || item.chronometerStartMs > 0L
+            val hasWideLabel = !lockedIconOnly && (item.isTimer || item.chronometerStartMs > 0L || hasProgress)
             val baseCollapsedW = when {
                 hasWideLabel && cfg.notchStyle -> 166
                 hasWideLabel -> 154
@@ -1289,6 +1510,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 it.topMargin = bodyTopMargin
                 expandedBody?.layoutParams = it
             }
+            (progressTrack?.layoutParams as? LinearLayout.LayoutParams)?.let {
+                it.topMargin = bodyTopMargin
+                progressTrack?.layoutParams = it
+            }
             (expandedActionsRow?.layoutParams as? LinearLayout.LayoutParams)?.let {
                 it.topMargin = actionsTopMargin
                 expandedActionsRow?.layoutParams = it
@@ -1305,10 +1530,29 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 startChronometer(item)
             } else {
                 stopChronometer()
-                expandedMeta?.text = "${item.appName} · ${item.timeLabel}"
+                expandedMeta?.text = if (item.isVip) "VIP · ${item.appName} · ${item.timeLabel}" else "${item.appName} · ${item.timeLabel}"
             }
             expandedBody?.maxLines = cfg.maxTextLines
             expandedBody?.text = item.text
+
+            val showProgress = cfg.showProgressSummary && item.progress >= 0 && item.progressMax > 0
+            if (showProgress) {
+                val pct = ((item.progress * 100f) / item.progressMax).roundToInt().coerceIn(0, 100)
+                val fillW = if (pct == 0) 0f else pct.coerceAtLeast(4).toFloat()
+                progressTrack?.visibility = View.VISIBLE
+                (progressFill?.background as? GradientDrawable)?.setColor(item.accentColor)
+                (progressFill?.layoutParams as? LinearLayout.LayoutParams)?.let {
+                    it.weight = fillW
+                    progressFill?.layoutParams = it
+                }
+                (progressRest?.layoutParams as? LinearLayout.LayoutParams)?.let {
+                    it.weight = (100f - fillW).coerceAtLeast(0f)
+                    progressRest?.layoutParams = it
+                }
+            } else {
+                progressTrack?.visibility = View.GONE
+            }
+
             replyRow?.visibility = if (replyOpen && item.replyAction != null) View.VISIBLE else View.GONE
 
             rebuildActionButtons(item, cfg, btnHeightPx)
@@ -1419,7 +1663,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 )
             }
             addView(iconView)
-            setOnClickListener { onClick() }
+            setOnClickListener {
+                triggerHaptic()
+                onClick()
+            }
         }
     }
 
@@ -1564,6 +1811,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     if (idx > 0) marginStart = dp(8)
                 }
                 setOnClickListener {
+                    triggerHaptic()
                     when {
                         isTurnOffTorch -> {
                             if (isPreview) removeNotification(item.key, recordHistory = false)
@@ -1755,10 +2003,11 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
         val maxRadius = if (isExpanded) dp(30) else dp(24)
         val radius = maxRadius * (cfg.cornerRadiusPct / 100f)
+        val strokeColor = if (item?.isVip == true) Color.parseColor("#EAB308") else Color.parseColor("#2A2A30")
         if (cfg.notchStyle && !isExpanded) {
             return NotchBezelDrawable(
                 fillColor = bgColor,
-                strokeColor = Color.parseColor("#2A2A30"),
+                strokeColor = strokeColor,
                 strokeWidthPx = dp(1).toFloat(),
                 earRadiusPx = dp(12).toFloat(),
                 bottomRadiusPx = radius,
@@ -1767,7 +2016,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(bgColor)
-            setStroke(dp(1), Color.parseColor("#2A2A30"))
+            setStroke(dp(1), strokeColor)
             cornerRadius = radius
         }
     }

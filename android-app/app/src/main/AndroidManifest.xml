@@ -56,5 +56,29 @@
             </intent-filter>
         </service>
 
+        <!-- 상단 빠른 설정 타일: SpotOpen 켜기/끄기 (#1) -->
+        <service
+            android:name=".service.SpotToggleTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:label="SpotOpen"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- 상단 빠른 설정 타일: 전체 배터리 절약 모드 (#1) -->
+        <service
+            android:name=".service.SpotSaverTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher_foreground"
+            android:label="Spot 절약"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
     </application>
 </manifest>
