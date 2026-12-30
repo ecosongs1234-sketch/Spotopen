@@ -1,0 +1,6 @@
+{
+  "name": "SpotOpen - Galaxy S23+ Dynamic Island",
+  "description": "갤럭시 S23+에 최적화된 무료·무광고 dynamicSpot 클론 시뮬레이터 및 안드로이드 APK 빌드용 Kotlin 소스 프로젝트 생성기.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

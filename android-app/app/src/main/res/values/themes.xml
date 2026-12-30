@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.SpotOpen" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">#111316</item>
+        <item name="android:statusBarColor">#111316</item>
+        <item name="android:navigationBarColor">#111316</item>
+        <item name="colorPrimary">#5B9FD3</item>
+        <item name="colorOnPrimary">#0B1520</item>
+        <item name="colorSurface">#1A1D21</item>
+        <item name="colorOnSurface">#F2F4F7</item>
+    </style>
+</resources>
