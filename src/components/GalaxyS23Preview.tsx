@@ -110,8 +110,9 @@ export function GalaxyS23Preview({
     settings.colorMode === 'default' && (settings.defaultColor === '#090A0C' || !settings.defaultColor)
       ? '#000000'
       : surfaceColor;
-  const isLightSurface = effectiveBg.toUpperCase() === '#FFFFFF' || effectiveBg.toUpperCase() === '#FBC02D';
-  const textInk = isLightSurface ? '#000000' : '#FFFFFF';
+  const isLightSurface = effectiveBg.toUpperCase() === '#FFFFFF' || effectiveBg.toUpperCase() === '#E07A3A';
+  const textInk = effectiveBg.toUpperCase() === '#FFFFFF' ? '#000000' : '#FFFFFF';
+  void isLightSurface;
   // Concave ears ONLY when collapsed in Notch Mode; expanded Notch turns into a rounded card flush at top!
   const isNotchCollapsed = settings.notchStyle && !isLandscape && !isExpandedCard;
   const isNotchExpanded = settings.notchStyle && !isLandscape && isExpandedCard;
@@ -128,8 +129,8 @@ export function GalaxyS23Preview({
       aria-label="갤럭시 S23+ 실시간 미리보기"
       className="flex flex-col items-center gap-3.5"
     >
-      {/* Mode switcher — strictly black, white, primary blue */}
-      <div className="flex items-center gap-1 rounded-lg bg-[#000000] border border-[#FFFFFF] p-1">
+      {/* Mode switcher */}
+      <div className="flex items-center gap-1 rounded-xl bg-[#121215] border border-[#2A2A30] p-1">
         {(
           [
             { id: 'home', label: '홈 화면' },
@@ -141,10 +142,10 @@ export function GalaxyS23Preview({
             key={tab.id}
             type="button"
             onClick={() => onPreviewModeChange(tab.id)}
-            className={`px-3 py-1.5 text-xs font-bold rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
               previewMode === tab.id
-                ? 'bg-[#1E88E5] text-[#FFFFFF]'
-                : 'text-[#FFFFFF] hover:text-[#FBC02D]'
+                ? 'bg-[#3B82F6] text-[#FFFFFF]'
+                : 'text-[#A1A1AA] hover:text-[#FFFFFF]'
             }`}
           >
             {tab.label}
@@ -152,9 +153,9 @@ export function GalaxyS23Preview({
         ))}
       </div>
 
-      {/* Galaxy S23+ Flat Hardware Frame (strictly black & white) */}
+      {/* Galaxy S23+ Flat Hardware Frame */}
       <div
-        className={`relative bg-[#000000] border-2 border-[#FFFFFF] rounded-[36px] p-2 transition-all duration-200 ${
+        className={`relative bg-[#121215] border border-[#3A3A42] rounded-[36px] p-2 transition-all duration-200 ${
           isLandscape ? 'w-full max-w-[500px] aspect-[19.5/9]' : 'w-[308px] max-w-full aspect-[19.5/36.5]'
         }`}
       >
@@ -163,7 +164,7 @@ export function GalaxyS23Preview({
           {!isLandscape && (
             <span
               aria-hidden="true"
-              className={`pointer-events-none absolute left-1/2 top-[16px] z-30 -translate-x-1/2 h-[14px] w-[14px] rounded-full bg-[#000000] border border-[#FFFFFF]/50 transition-opacity ${durationClass} ${
+              className={`pointer-events-none absolute left-1/2 top-[16px] z-30 -translate-x-1/2 h-[14px] w-[14px] rounded-full bg-[#000000] border border-[#3A3A42] transition-opacity ${durationClass} ${
                 isExpandedCard ? 'opacity-0' : 'opacity-100'
               }`}
             />
@@ -245,8 +246,8 @@ export function GalaxyS23Preview({
                   }}
                   className={`relative text-left transition-all ${durationClass} ${
                     isNotchCollapsed
-                      ? 'border-x border-b border-t-0 border-[#FFFFFF]'
-                      : 'border border-[#FFFFFF]'
+                      ? 'border-x border-b border-t-0 border-[#2A2A30]'
+                      : 'border border-[#2A2A30]'
                   }`}
                 >
                   {/* Concave shoulder ears ONLY while collapsed in Notch Mode */}
@@ -282,7 +283,7 @@ export function GalaxyS23Preview({
                         <path
                           d={`M0,0.5 A${earSize},${earSize} 0 0,1 ${earSize - 0.5},${earSize}`}
                           fill="none"
-                          stroke="#FFFFFF"
+                          stroke="#2A2A30"
                           strokeWidth="1"
                         />
                       </svg>
@@ -301,7 +302,7 @@ export function GalaxyS23Preview({
                         <path
                           d={`M0.5,${earSize} A${earSize},${earSize} 0 0,1 ${earSize},0.5`}
                           fill="none"
-                          stroke="#FFFFFF"
+                          stroke="#2A2A30"
                           strokeWidth="1"
                         />
                       </svg>
@@ -313,7 +314,7 @@ export function GalaxyS23Preview({
                       type="button"
                       aria-label="가상 펀치홀"
                       onClick={onToggleExpand}
-                      className="block h-full w-full cursor-pointer rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E88E5]"
+                      className="block h-full w-full cursor-pointer rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6]"
                     />
                   ) : !expanded ? (
                     /* Collapsed dynamicSpot 3-zone pill flanking the S23+ punch-hole */
@@ -327,16 +328,16 @@ export function GalaxyS23Preview({
                         paddingLeft: isNotchCollapsed ? '11px' : undefined,
                         paddingRight: isNotchCollapsed ? '11px' : undefined,
                       }}
-                      className="w-full h-full flex items-center justify-between px-2 py-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E88E5] rounded-[inherit]"
+                      className="w-full h-full flex items-center justify-between px-2 py-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded-[inherit]"
                     >
                       <span
-                        className={`flex shrink-0 items-center justify-center rounded-full border border-[#FFFFFF]/30 ${
+                        className={`flex shrink-0 items-center justify-center rounded-full ${
                           dims.heightPx <= 28 ? 'h-4 w-4' : 'h-5 w-5'
                         }`}
-                        style={{ backgroundColor: '#000000' }}
+                        style={{ backgroundColor: '#121215' }}
                       >
                         {settings.iconSource === 'small_icon' ? (
-                          <Bell className="w-3 h-3 text-[#1E88E5]" aria-hidden="true" />
+                          <Bell className="w-3 h-3 text-[#3B82F6]" aria-hidden="true" />
                         ) : (
                           renderCategoryIcon(activeNotification.category, activeNotification.accentColor)
                         )}
@@ -346,13 +347,13 @@ export function GalaxyS23Preview({
 
                       {activeNotification.category === 'music' && settings.showVisualizer ? (
                         <div className="flex items-end gap-[2px] h-3 shrink-0 pr-0.5" aria-hidden="true">
-                          <span className={`w-[2.5px] rounded-sm bg-[#FBC02D] ${isPlayingMusic ? 'eq-bar h-3' : 'h-1.5'}`} />
-                          <span className={`w-[2.5px] rounded-sm bg-[#FBC02D] ${isPlayingMusic ? 'eq-bar h-3' : 'h-2'}`} />
-                          <span className={`w-[2.5px] rounded-sm bg-[#FBC02D] ${isPlayingMusic ? 'eq-bar h-3' : 'h-1'}`} />
-                          <span className={`w-[2.5px] rounded-sm bg-[#FBC02D] ${isPlayingMusic ? 'eq-bar h-3' : 'h-2'}`} />
+                          <span className={`w-[2.5px] rounded-sm bg-[#2EA067] ${isPlayingMusic ? 'eq-bar h-3' : 'h-1.5'}`} />
+                          <span className={`w-[2.5px] rounded-sm bg-[#2EA067] ${isPlayingMusic ? 'eq-bar h-3' : 'h-2'}`} />
+                          <span className={`w-[2.5px] rounded-sm bg-[#2EA067] ${isPlayingMusic ? 'eq-bar h-3' : 'h-1'}`} />
+                          <span className={`w-[2.5px] rounded-sm bg-[#2EA067] ${isPlayingMusic ? 'eq-bar h-3' : 'h-2'}`} />
                         </div>
                       ) : activeNotification.category === 'timer' ? (
-                        <span className="font-mono text-[10px] font-bold text-[#1E88E5] tabular-nums shrink-0 pr-0.5">
+                        <span className="font-mono text-[10px] font-bold text-[#8B6BD6] tabular-nums shrink-0 pr-0.5">
                           12:40
                         </span>
                       ) : (
@@ -371,16 +372,16 @@ export function GalaxyS23Preview({
                           type="button"
                           aria-label="알림 열고 지우기"
                           onClick={onDismissActive}
-                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E88E5] rounded-md"
+                          className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3B82F6] rounded-md"
                         >
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#000000] border border-[#FFFFFF]">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#121215] border border-[#2A2A30]">
                             {renderCategoryIcon(activeNotification.category, activeNotification.accentColor)}
                           </div>
                           <div className="min-w-0">
-                            <div className="text-[13px] font-bold truncate" style={{ color: textInk }}>
+                            <div className="text-[13px] font-semibold truncate" style={{ color: textInk }}>
                               {formatted?.title}
                             </div>
-                            <div className="text-[11px] flex items-center gap-1.5 opacity-75" style={{ color: textInk }}>
+                            <div className="text-[11px] flex items-center gap-1.5 opacity-70" style={{ color: textInk }}>
                               <span>{activeNotification.appName}</span>
                               <span aria-hidden="true">·</span>
                               <span className="tabular-nums">{activeNotification.timestamp}</span>
@@ -394,9 +395,9 @@ export function GalaxyS23Preview({
                           aria-label="알림 닫기"
                           onClick={onDismissActive}
                           data-testid="expanded-close-hit"
-                          className="relative -m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E53935]"
+                          className="relative -m-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-transparent cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E05252]"
                         >
-                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#E53935] text-[#FFFFFF]">
+                          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#E05252]/90 text-[#FFFFFF]">
                             <X className="w-3.5 h-3.5" aria-hidden="true" />
                           </span>
                         </button>
@@ -428,7 +429,7 @@ export function GalaxyS23Preview({
                                 e.stopPropagation();
                                 onCycleNext();
                               }}
-                              className="flex h-8 w-8 items-center justify-center rounded-full border border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] hover:bg-[#E53935] hover:border-[#E53935] cursor-pointer"
+                              className="flex h-8 w-8 items-center justify-center rounded-full border border-[#3A3A42] bg-[#121215] text-[#FFFFFF] hover:bg-[#1E1E22] cursor-pointer"
                             >
                               <SkipBack className="w-3.5 h-3.5" />
                             </button>
@@ -439,7 +440,7 @@ export function GalaxyS23Preview({
                                 e.stopPropagation();
                                 onToggleMusicPlay();
                               }}
-                              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1E88E5] text-[#FFFFFF] cursor-pointer"
+                              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#2EA067] text-[#FFFFFF] cursor-pointer"
                             >
                               {isPlayingMusic ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                             </button>
@@ -450,7 +451,7 @@ export function GalaxyS23Preview({
                                 e.stopPropagation();
                                 onCycleNext();
                               }}
-                              className="flex h-8 w-8 items-center justify-center rounded-full border border-[#FFFFFF] bg-[#000000] text-[#FFFFFF] hover:bg-[#E53935] hover:border-[#E53935] cursor-pointer"
+                              className="flex h-8 w-8 items-center justify-center rounded-full border border-[#3A3A42] bg-[#121215] text-[#FFFFFF] hover:bg-[#1E1E22] cursor-pointer"
                             >
                               <SkipForward className="w-3.5 h-3.5" />
                             </button>
@@ -466,7 +467,7 @@ export function GalaxyS23Preview({
                               e.stopPropagation();
                               onCycleNext();
                             }}
-                            className="flex-1 rounded-full bg-[#000000] border border-[#FFFFFF] py-1.5 text-[11px] font-bold text-[#FFFFFF] hover:bg-[#FBC02D] hover:border-[#FBC02D] hover:text-[#000000] cursor-pointer"
+                            className="flex-1 rounded-full bg-[#1E1E22] border border-[#2A2A30] py-1.5 text-[11px] font-medium text-[#FFFFFF] hover:bg-[#2A2A30] cursor-pointer"
                           >
                             다음 알림
                           </button>
@@ -476,7 +477,7 @@ export function GalaxyS23Preview({
                               e.stopPropagation();
                               onDismissActive();
                             }}
-                            className="flex-1 rounded-full bg-[#1E88E5] py-1.5 text-[11px] font-bold text-[#FFFFFF] hover:bg-[#E53935] cursor-pointer"
+                            className="flex-1 rounded-full bg-[#3B82F6] py-1.5 text-[11px] font-semibold text-[#FFFFFF] hover:bg-[#2F6FE0] cursor-pointer"
                           >
                             {activeNotification.category === 'message' && settings.expandedQuickReply
                               ? '확인'
@@ -494,13 +495,13 @@ export function GalaxyS23Preview({
                     type="button"
                     aria-label={`두 번째 알림 보기: ${secondaryNotification.title}`}
                     onClick={onCycleNext}
-                    className={`absolute flex shrink-0 items-center justify-center rounded-full border border-[#FFFFFF] cursor-pointer ${
+                    className={`absolute flex shrink-0 items-center justify-center rounded-full border border-[#2A2A30] cursor-pointer ${
                       isNotchCollapsed
                         ? 'left-[calc(100%+8px)] top-1.5 h-[26px] w-[26px]'
                         : 'left-[calc(100%+6px)] h-[28px] w-[28px]'
                     }`}
                     style={{
-                      backgroundColor: '#000000',
+                      backgroundColor: '#121215',
                     }}
                   >
                     {renderCategoryIcon(secondaryNotification.category, secondaryNotification.accentColor)}
@@ -514,14 +515,14 @@ export function GalaxyS23Preview({
           <div className="flex-1 flex flex-col items-center justify-center px-5 text-center select-none">
             {previewMode === 'lockscreen' ? (
               <div className="mt-4">
-                <Lock className="w-5 h-5 mx-auto mb-3 text-[#FBC02D]" aria-hidden="true" />
+                <Lock className="w-5 h-5 mx-auto mb-3 text-[#A1A1AA]" aria-hidden="true" />
                 <div className="text-[46px] font-bold tracking-tight text-[#FFFFFF] leading-none tabular-nums">
                   20:38
                 </div>
-                <div className="mt-2 text-xs text-[#FFFFFF]/75">12월 29일 화요일</div>
+                <div className="mt-2 text-xs text-[#A1A1AA]">12월 29일 화요일</div>
               </div>
             ) : previewMode === 'landscape' ? (
-              <div className="text-xs leading-relaxed text-[#FFFFFF] px-4">
+              <div className="text-xs leading-relaxed text-[#A1A1AA] px-4">
                 {settings.labAutoHideLandscape
                   ? '실험실: 가로 전체 화면(유튜브·게임)에서는 팝업이 자동 숨김됩니다.'
                   : settings.landscapeAtCamera
@@ -529,32 +530,32 @@ export function GalaxyS23Preview({
                     : '가로 모드 카메라 자동 정렬이 꺼져 있습니다.'}
               </div>
             ) : (
-              <div className="w-full space-y-5">
+              <div className="w-full space-y-6">
                 <div className="text-left px-1">
-                  <div className="text-[28px] font-bold text-[#FFFFFF] tabular-nums leading-none">
+                  <div className="text-[30px] font-bold text-[#FFFFFF] tabular-nums leading-none">
                     20:38
                   </div>
-                  <div className="mt-1.5 text-[11px] text-[#FBC02D]">
+                  <div className="mt-1.5 text-[11px] text-[#A1A1AA]">
                     {GALAXY_S23_PLUS_SPECS.model} · {GALAXY_S23_PLUS_SPECS.widthPx}×{GALAXY_S23_PLUS_SPECS.heightPx}
                   </div>
                 </div>
-                {/* Simple flat app icon grid */}
+                {/* Simple flat app icon grid without harsh white wireframe boxes */}
                 <div className="grid grid-cols-4 gap-3 px-0.5">
                   {[
-                    { label: '카톡', Icon: MessageSquare, color: '#FBC02D' },
-                    { label: '음악', Icon: Music, color: '#E53935' },
-                    { label: '시계', Icon: Clock, color: '#1E88E5' },
-                    { label: '지도', Icon: MapPin, color: '#1E88E5' },
-                    { label: '전화', Icon: Phone, color: '#FBC02D' },
-                    { label: '메시지', Icon: Bell, color: '#E53935' },
-                    { label: '카메라', Icon: Camera, color: '#FFFFFF' },
-                    { label: '설정', Icon: Settings, color: '#FFFFFF' },
+                    { label: '카톡', Icon: MessageSquare, color: '#E07A3A' },
+                    { label: '음악', Icon: Music, color: '#2EA067' },
+                    { label: '시계', Icon: Clock, color: '#8B6BD6' },
+                    { label: '지도', Icon: MapPin, color: '#3B82F6' },
+                    { label: '전화', Icon: Phone, color: '#2EA067' },
+                    { label: '메시지', Icon: Bell, color: '#E05252' },
+                    { label: '카메라', Icon: Camera, color: '#E4E4E7' },
+                    { label: '설정', Icon: Settings, color: '#A1A1AA' },
                   ].map(({ label, Icon, color }) => (
                     <div key={label} className="flex flex-col items-center gap-1.5">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#000000] border border-[#FFFFFF]">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#121215]">
                         <Icon className="w-4 h-4" style={{ color }} aria-hidden="true" />
                       </div>
-                      <span className="text-[10px] text-[#FFFFFF]">{label}</span>
+                      <span className="text-[10px] text-[#A1A1AA]">{label}</span>
                     </div>
                   ))}
                 </div>
@@ -569,13 +570,13 @@ export function GalaxyS23Preview({
               style={{ paddingBottom: `${Math.min(54, Math.max(12, settings.lockscreenBottomMarginDp * 0.6))}px` }}
             >
               {settings.samsungNowBarCompat && (
-                <div className="mb-1.5 text-[10px] text-[#FBC02D]">
+                <div className="mb-1.5 text-[10px] text-[#E07A3A]">
                   Samsung Now Bar 충돌 방지 켜짐
                 </div>
               )}
               <div
                 data-testid="lockscreen-apps-bar"
-                className="flex items-center justify-between gap-2 rounded-full bg-[#000000] border border-[#FFFFFF] px-3 text-[#FFFFFF]"
+                className="flex items-center justify-between gap-2 rounded-full bg-[#121215] border border-[#2A2A30] px-3 text-[#FFFFFF]"
                 style={{
                   width: `${settings.lockscreenWidthPct}%`,
                   minWidth: '170px',
@@ -583,7 +584,7 @@ export function GalaxyS23Preview({
                 }}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#1E88E5] text-[#FFFFFF]">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#2EA067] text-[#FFFFFF]">
                     {settings.lockscreenMusic ? (
                       <Music className="w-3.5 h-3.5" />
                     ) : settings.lockscreenTimer ? (
@@ -594,13 +595,13 @@ export function GalaxyS23Preview({
                       <Navigation className="w-3.5 h-3.5" />
                     )}
                   </span>
-                  <span className="truncate text-[11px] font-semibold">
+                  <span className="truncate text-[11px] font-medium">
                     {settings.lockscreenMusic ? 'Night Drive' : '실시간 활동'}
                   </span>
                 </div>
-                <div className="flex items-center gap-1 shrink-0 text-[#FFFFFF]">
+                <div className="flex items-center gap-1 shrink-0 text-[#A1A1AA]">
                   <SkipBack className="w-3 h-3" aria-hidden="true" />
-                  <Play className="w-3 h-3 text-[#FBC02D]" aria-hidden="true" />
+                  <Play className="w-3 h-3 text-[#FFFFFF]" aria-hidden="true" />
                   <SkipForward className="w-3 h-3" aria-hidden="true" />
                 </div>
               </div>
@@ -609,32 +610,32 @@ export function GalaxyS23Preview({
 
           {/* Home gesture bar */}
           <div className="pb-2 pt-1 flex justify-center">
-            <span className="h-1 w-24 rounded-full bg-[#FFFFFF]" aria-hidden="true" />
+            <span className="h-1 w-24 rounded-full bg-[#3A3A42]" aria-hidden="true" />
           </div>
         </div>
       </div>
 
-      {/* Quick test notification buttons (primary colors) */}
+      {/* Minimal quick test notification buttons */}
       <div className="w-full max-w-[308px]">
-        <div className="text-[12px] text-[#FFFFFF]/75 mb-2">
-          팝업 테스트 (상단 팝업을 눌러 확장 · 헤더 탭 시 열기/삭제)
+        <div className="text-[12px] text-[#A1A1AA] mb-2">
+          팝업 테스트 (탭하여 확장 · 헤더 탭 시 열기/삭제)
         </div>
         <div className="grid grid-cols-3 gap-2">
           {(
             [
-              { id: 'message', label: '메시지', border: 'hover:bg-[#FBC02D] hover:text-[#000000] hover:border-[#FBC02D]' },
-              { id: 'music', label: '음악', border: 'hover:bg-[#E53935] hover:text-[#FFFFFF] hover:border-[#E53935]' },
-              { id: 'timer', label: '타이머', border: 'hover:bg-[#1E88E5] hover:text-[#FFFFFF] hover:border-[#1E88E5]' },
-              { id: 'otp', label: 'OTP 보안', border: 'hover:bg-[#E53935] hover:text-[#FFFFFF] hover:border-[#E53935]' },
-              { id: 'nav', label: '내비', border: 'hover:bg-[#1E88E5] hover:text-[#FFFFFF] hover:border-[#1E88E5]' },
-              { id: 'charging', label: '충전', border: 'hover:bg-[#FBC02D] hover:text-[#000000] hover:border-[#FBC02D]' },
+              { id: 'message', label: '메시지', hover: 'hover:border-[#E07A3A] hover:text-[#E07A3A]' },
+              { id: 'music', label: '음악', hover: 'hover:border-[#2EA067] hover:text-[#2EA067]' },
+              { id: 'timer', label: '타이머', hover: 'hover:border-[#8B6BD6] hover:text-[#8B6BD6]' },
+              { id: 'otp', label: 'OTP 보안', hover: 'hover:border-[#E05252] hover:text-[#E05252]' },
+              { id: 'nav', label: '내비', hover: 'hover:border-[#3B82F6] hover:text-[#3B82F6]' },
+              { id: 'charging', label: '충전', hover: 'hover:border-[#E07A3A] hover:text-[#E07A3A]' },
             ] as const
           ).map((btn) => (
             <button
               key={btn.id}
               type="button"
               onClick={() => onTriggerNotification(btn.id)}
-              className={`rounded-lg bg-[#000000] border border-[#FFFFFF] py-2 px-2 text-xs font-bold text-[#FFFFFF] transition-colors duration-150 whitespace-nowrap cursor-pointer ${btn.border}`}
+              className={`rounded-lg bg-[#121215] border border-[#2A2A30] py-2 px-2 text-xs font-medium text-[#E4E4E7] transition-colors duration-150 whitespace-nowrap cursor-pointer ${btn.hover}`}
             >
               {btn.label}
             </button>
@@ -643,7 +644,7 @@ export function GalaxyS23Preview({
       </div>
 
       {/* Calibrated specs metadata */}
-      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[12px] text-[#FFFFFF]/75 tabular-nums">
+      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[12px] text-[#71717A] tabular-nums">
         <span>{GALAXY_S23_PLUS_SPECS.modelCode}</span>
         <span aria-hidden="true">·</span>
         <span>

@@ -140,14 +140,14 @@ export const GALAXY_S23_PLUS_SPECS = {
 } as const;
 
 export const DEFAULT_APPS: SpotAppItem[] = [
-  { id: 'kakaotalk', name: '카카오톡', packageName: 'com.kakao.talk', category: '메신저', enabled: true, customColor: '#FBC02D' },
-  { id: 'messages', name: '삼성 메시지', packageName: 'com.samsung.android.messaging', category: '메신저', enabled: true, customColor: '#1E88E5' },
-  { id: 'spotify', name: 'Spotify', packageName: 'com.spotify.music', category: '미디어', enabled: true, customColor: '#E53935' },
-  { id: 'ytmusic', name: 'YouTube Music', packageName: 'com.google.android.apps.youtube.music', category: '미디어', enabled: true, customColor: '#E53935' },
-  { id: 'clock', name: '시계 (타이머)', packageName: 'com.sec.android.app.clockpackage', category: '통화·유틸', enabled: true, customColor: '#1E88E5' },
-  { id: 'phone', name: '전화', packageName: 'com.samsung.android.dialer', category: '통화·유틸', enabled: true, customColor: '#1E88E5' },
-  { id: 'tmap', name: 'TMAP', packageName: 'com.skt.tmap.ku', category: '내비게이션', enabled: true, customColor: '#1E88E5' },
-  { id: 'naver_map', name: '네이버 지도', packageName: 'com.nhn.android.nmap', category: '내비게이션', enabled: true, customColor: '#FBC02D' },
+  { id: 'kakaotalk', name: '카카오톡', packageName: 'com.kakao.talk', category: '메신저', enabled: true, customColor: '#E07A3A' },
+  { id: 'messages', name: '삼성 메시지', packageName: 'com.samsung.android.messaging', category: '메신저', enabled: true, customColor: '#3B82F6' },
+  { id: 'spotify', name: 'Spotify', packageName: 'com.spotify.music', category: '미디어', enabled: true, customColor: '#2EA067' },
+  { id: 'ytmusic', name: 'YouTube Music', packageName: 'com.google.android.apps.youtube.music', category: '미디어', enabled: true, customColor: '#E05252' },
+  { id: 'clock', name: '시계 (타이머)', packageName: 'com.sec.android.app.clockpackage', category: '통화·유틸', enabled: true, customColor: '#8B6BD6' },
+  { id: 'phone', name: '전화', packageName: 'com.samsung.android.dialer', category: '통화·유틸', enabled: true, customColor: '#2EA067' },
+  { id: 'tmap', name: 'TMAP', packageName: 'com.skt.tmap.ku', category: '내비게이션', enabled: true, customColor: '#3B82F6' },
+  { id: 'naver_map', name: '네이버 지도', packageName: 'com.nhn.android.nmap', category: '내비게이션', enabled: true, customColor: '#2EA067' },
 ];
 
 export const DEFAULT_SYSTEM_EVENTS: SystemEventItem[] = [
@@ -234,7 +234,7 @@ export const DEMO_NOTIFICATIONS: SpotNotification[] = [
     title: '김민수',
     body: '오늘 저녁 7시에 강남역 10번 출구에서 볼까? 늦으면 메시지 줘.',
     timestamp: '20:38',
-    accentColor: '#FBC02D',
+    accentColor: '#E07A3A',
     meta: '방금 전',
   },
   {
@@ -245,7 +245,7 @@ export const DEMO_NOTIFICATIONS: SpotNotification[] = [
     title: 'Night Drive',
     body: 'Sora Kim · Late Transit',
     timestamp: '20:36',
-    accentColor: '#E53935',
+    accentColor: '#2EA067',
     meta: '01:42 / 03:28',
   },
   {
@@ -257,7 +257,7 @@ export const DEMO_NOTIFICATIONS: SpotNotification[] = [
     body: '25분 집중 세션 진행 중',
     timestamp: '20:35',
     persistent: true,
-    accentColor: '#1E88E5',
+    accentColor: '#8B6BD6',
     meta: '12:40 남음',
   },
   {
@@ -269,7 +269,7 @@ export const DEMO_NOTIFICATIONS: SpotNotification[] = [
     body: '본인확인 인증번호 [482910]를 입력해 주세요.',
     timestamp: '20:34',
     sensitive: true,
-    accentColor: '#1E88E5',
+    accentColor: '#3B82F6',
     meta: '보안 알림',
   },
   {
@@ -280,7 +280,7 @@ export const DEMO_NOTIFICATIONS: SpotNotification[] = [
     title: '테헤란로 우회전',
     body: '320m 앞 우회전 · 도착 예정 20:54',
     timestamp: '20:32',
-    accentColor: '#1E88E5',
+    accentColor: '#3B82F6',
     meta: '8.4km',
   },
   {
@@ -291,7 +291,7 @@ export const DEMO_NOTIFICATIONS: SpotNotification[] = [
     title: '초고속 충전 중',
     body: '배터리 78% · 완충까지 약 24분',
     timestamp: '20:30',
-    accentColor: '#FBC02D',
+    accentColor: '#E07A3A',
     meta: '45W',
   },
 ];

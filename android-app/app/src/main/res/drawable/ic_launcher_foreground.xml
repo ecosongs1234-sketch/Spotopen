@@ -3,27 +3,27 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Pure flat black island pill with crisp white outline -->
+    <!-- Minimal flat black island pill with soft charcoal outline -->
     <path
         android:fillColor="#000000"
-        android:strokeColor="#FFFFFF"
+        android:strokeColor="#3A3A42"
         android:strokeWidth="2.5"
         android:pathData="M36,41h36a13,13 0 0,1 13,13v0a13,13 0 0,1 -13,13h-36a13,13 0 0,1 -13,-13v0a13,13 0 0,1 13,-13z" />
-    <!-- Primary red notification dot -->
+    <!-- Mixed warm orange notification dot -->
     <path
-        android:fillColor="#E53935"
+        android:fillColor="#E07A3A"
         android:pathData="M36.5,47.5a6.5,6.5 0 1,0 0,13a6.5,6.5 0 1,0 0,-13z" />
     <!-- Center camera punch-hole ring -->
     <path
         android:fillColor="#000000"
-        android:strokeColor="#FFFFFF"
+        android:strokeColor="#52525B"
         android:strokeWidth="2"
         android:pathData="M54,49.5a4.5,4.5 0 1,0 0,9a4.5,4.5 0 1,0 0,-9z" />
-    <!-- Primary yellow and blue equalizer bars -->
+    <!-- Mixed green and blue equalizer bars -->
     <path
-        android:fillColor="#FBC02D"
+        android:fillColor="#2EA067"
         android:pathData="M67.5,49h3a1.5,1.5 0 0,1 1.5,1.5v7a1.5,1.5 0 0,1 -1.5,1.5h-3a1.5,1.5 0 0,1 -1.5,-1.5v-7a1.5,1.5 0 0,1 1.5,-1.5z" />
     <path
-        android:fillColor="#1E88E5"
+        android:fillColor="#3B82F6"
         android:pathData="M74.5,51.5h3a1.5,1.5 0 0,1 1.5,1.5v2a1.5,1.5 0 0,1 -1.5,1.5h-3a1.5,1.5 0 0,1 -1.5,-1.5v-2a1.5,1.5 0 0,1 1.5,-1.5z" />
 </vector>

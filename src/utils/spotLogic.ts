@@ -61,21 +61,21 @@ export function resolveIslandSurfaceColor(
     const app = settings.apps.find((a) => a.id === notification.appId);
     return app?.customColor || notification.accentColor;
   }
-  // 'auto': strict primary solid colors (black, red, yellow, blue)
+  // 'auto': subtle mixed-primary dark flat tones
   switch (notification.category) {
     case 'music':
-      return '#E53935';
+      return '#162920';
     case 'timer':
-      return '#1E88E5';
+      return '#211B30';
     case 'nav':
-      return '#1E88E5';
+      return '#162336';
     case 'charging':
-      return '#FBC02D';
+      return '#2B1F16';
     case 'call':
-      return '#1E88E5';
+      return '#162920';
     case 'message':
     default:
-      return '#000000';
+      return '#121215';
   }
 }
 

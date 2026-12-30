@@ -149,27 +149,27 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#000000] text-[#FFFFFF] flex flex-col">
-      {/* Flat solid top bar — strictly black, white, primary colors */}
-      <header className="sticky top-0 z-30 h-16 bg-[#000000] border-b border-[#FFFFFF] px-5 lg:px-10 flex items-center justify-between gap-6">
+      {/* Minimal flat top bar */}
+      <header className="sticky top-0 z-30 h-16 bg-[#000000] border-b border-[#2A2A30] px-5 lg:px-10 flex items-center justify-between gap-6">
         <div className="flex items-center gap-3 min-w-0">
           {route !== 'home' ? (
             <button
               type="button"
               onClick={() => handleNavigate('home')}
               aria-label="메인 설정으로 돌아가기"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#FFFFFF] hover:bg-[#1E88E5] hover:border-[#1E88E5] text-[#FFFFFF] transition-colors cursor-pointer"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#121215] border border-[#2A2A30] hover:bg-[#1E1E22] text-[#FFFFFF] transition-colors cursor-pointer"
             >
-              <ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-4 h-4" />
             </button>
           ) : (
             <SpotLogo size={30} />
           )}
-          <h1 className="text-[19px] font-bold tracking-tight text-[#FFFFFF] whitespace-nowrap truncate">
+          <h1 className="text-[18px] font-bold tracking-tight text-[#FFFFFF] whitespace-nowrap truncate">
             {ROUTE_TITLES[route]}
           </h1>
         </div>
 
-        <nav className="hidden md:flex items-center gap-6 text-[13.5px] font-semibold text-[#FFFFFF]">
+        <nav className="hidden md:flex items-center gap-6 text-[13.5px] font-medium">
           {(
             [
               { id: 'home', label: '설정' },
@@ -183,14 +183,12 @@ export default function App() {
               key={link.id}
               type="button"
               onClick={() => handleNavigate(link.id)}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+              className={`whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer ${
                 route === link.id
                   ? link.id === 'lab'
-                    ? 'border-[#FBC02D] text-[#FBC02D]'
-                    : link.id === 'export'
-                      ? 'border-[#E53935] text-[#E53935]'
-                      : 'border-[#1E88E5] text-[#1E88E5]'
-                  : 'border-transparent hover:text-[#FBC02D]'
+                    ? 'border-[#8B6BD6] text-[#FFFFFF]'
+                    : 'border-[#3B82F6] text-[#FFFFFF]'
+                  : 'border-transparent text-[#A1A1AA] hover:text-[#FFFFFF]'
               }`}
             >
               {link.label}
@@ -202,7 +200,7 @@ export default function App() {
           type="button"
           onClick={handlePlaySample}
           aria-label="알림 테스트 실행"
-          className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1E88E5] hover:bg-[#E53935] text-[#FFFFFF] text-[13px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#3B82F6] hover:bg-[#2F6FE0] text-[#FFFFFF] text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
         >
           <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
           테스트
