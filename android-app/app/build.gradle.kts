@@ -11,11 +11,29 @@ android {
         applicationId = "com.spotopen.s23"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = System.getenv("SPOTOPEN_VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = System.getenv("SPOTOPEN_VERSION_NAME") ?: "1.0.0"
+    }
+
+    signingConfigs {
+        val ksPath = System.getenv("SPOTOPEN_KEYSTORE_PATH")
+        val ksPass = System.getenv("SPOTOPEN_KEYSTORE_PASS")
+        val alias = System.getenv("SPOTOPEN_KEY_ALIAS")
+        val aliasPass = System.getenv("SPOTOPEN_KEY_PASS")
+        if (!ksPath.isNullOrBlank() && !ksPass.isNullOrBlank() && !alias.isNullOrBlank() && !aliasPass.isNullOrBlank()) {
+            create("fixed") {
+                storeFile = file(ksPath)
+                storePassword = ksPass
+                keyAlias = alias
+                keyPassword = aliasPass
+            }
+        }
     }
 
     buildTypes {
+        getByName("debug") {
+            signingConfigs.findByName("fixed")?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

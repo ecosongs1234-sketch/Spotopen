@@ -35,8 +35,35 @@ jobs:
           gradle-version: '8.7'
           validate-wrappers: false
 
+      - name: Restore fixed debug keystore cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: spotopen-debug-keystore-v1
+
+      - name: Configure optional Secrets keystore
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_ALIAS_PASSWORD: ${{ secrets.SIGNING_ALIAS_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_KEY_BASE64" ]; then
+            echo "$SIGNING_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/spotopen-fixed.keystore"
+            echo "SPOTOPEN_KEYSTORE_PATH=$RUNNER_TEMP/spotopen-fixed.keystore" >> "$GITHUB_ENV"
+            echo "SPOTOPEN_KEYSTORE_PASS=$SIGNING_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "SPOTOPEN_KEY_ALIAS=${SIGNING_KEY_ALIAS:-spotopen}" >> "$GITHUB_ENV"
+            echo "SPOTOPEN_KEY_PASS=${SIGNING_ALIAS_PASSWORD:-$SIGNING_KEY_PASSWORD}" >> "$GITHUB_ENV"
+            echo "Using fixed keystore from GitHub Secrets"
+          else
+            echo "Using cached debug.keystore for overwrite updates"
+          fi
+
       - name: Build Debug APK
         working-directory: android-app
+        env:
+          SPOTOPEN_VERSION_CODE: ${{ github.run_number }}
+          SPOTOPEN_VERSION_NAME: 1.0.${{ github.run_number }}
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK Artifact
