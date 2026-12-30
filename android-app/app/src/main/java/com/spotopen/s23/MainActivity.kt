@@ -206,7 +206,7 @@ class MainActivity : AppCompatActivity() {
         // 표시 방식 카드
         addSectionTitle("표시 방식")
         val styleCard = createCard()
-        addToggleRow(styleCard, "노치 형태로 표시", "상단 베젤에 붙은 형태로 표시합니다", cfg.notchStyle) { v ->
+        addToggleRow(styleCard, "노치 형태로 표시", "상단 베젤과 자연스럽게 이어지는 노치 형태로 표시합니다", cfg.notchStyle) { v ->
             SpotPrefs.saveBoolean(this, "notch_style", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
         }
@@ -236,6 +236,11 @@ class MainActivity : AppCompatActivity() {
         addDivider(posCard)
         addSliderRow(posCard, "가로 크기 조절", cfg.widthDeltaDp + 60, 120, offset = -60, unit = "dp") { v ->
             SpotPrefs.saveInt(this, "width_delta_dp", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+        }
+        addDivider(posCard)
+        addSliderRow(posCard, "세로 크기 조절", cfg.heightDeltaDp + 30, 80, offset = -30, unit = "dp") { v ->
+            SpotPrefs.saveInt(this, "height_delta_dp", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         addDivider(posCard)

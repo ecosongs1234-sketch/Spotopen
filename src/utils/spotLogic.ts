@@ -24,12 +24,14 @@ export function computeIslandDimensions(
   hasActiveNotification: boolean,
 ): IslandDimensions {
   const baseCollapsedW = hasActiveNotification ? 156 : 36;
-  const baseCollapsedH = hasActiveNotification ? 36 : 26;
+  const baseCollapsedH = hasActiveNotification ? 34 : 26;
   const collapsedW = clamp(baseCollapsedW + Math.round(settings.widthDelta * 0.65), 26, 260);
-  const collapsedH = clamp(baseCollapsedH + Math.round(settings.heightDelta * 0.5), 22, 54);
+  const collapsedH = clamp(baseCollapsedH + Math.round(settings.heightDelta * 0.8), 22, 68);
 
   const widthPx = expanded ? 304 : collapsedW;
-  const heightPx = expanded ? 124 : collapsedH;
+  const heightPx = expanded
+    ? clamp(120 + Math.round(settings.heightDelta * 0.9), 96, 172)
+    : collapsedH;
   const offsetXPx = clamp(settings.offsetX, -120, 120);
   const offsetYPx = settings.notchStyle ? 0 : clamp(settings.offsetY, 0, 80);
 

@@ -10,12 +10,17 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -225,7 +230,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
             background = buildSolidBackground(cfg, false, null)
             clipChildren = true
             clipToPadding = true
-            elevation = dp(6).toFloat()
+            elevation = if (cfg.notchStyle) 0f else dp(6).toFloat()
         }
 
         // ---- 1) COLLAPSED 3-ZONE HORIZONTAL ROW (LEFT ICON | CAMERA GAP | RIGHT INDICATOR) ----
@@ -506,6 +511,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = dp(cfg.offsetXDp)
             y = if (cfg.notchStyle) 0 else dp(cfg.offsetYDp)
+            applyDisplayCutoutMode(this)
         }
 
         rootWrapper = wrapper
@@ -630,7 +636,13 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
 
         wrapper.visibility = View.VISIBLE
+        val notchEarPx = if (cfg.notchStyle) dp(12) else 0
         pill.background = buildSolidBackground(cfg, expanded, item)
+        pill.elevation = if (cfg.notchStyle) 0f else dp(6).toFloat()
+        pill.setPadding(notchEarPx, 0, notchEarPx, 0)
+        collapsedRow?.setPadding(dp(7), if (cfg.notchStyle) dp(6) else 0, dp(7), 0)
+        expandedCard?.setPadding(dp(16), if (cfg.notchStyle) dp(18) else dp(14), dp(16), dp(14))
+        applyDisplayCutoutMode(params)
 
         // 실험실: 대기 중(알림 없음)일 때 상단 터치가 아래 앱으로 통과되도록 설정
         val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -661,8 +673,9 @@ class DynamicIslandOverlayService : AccessibilityService() {
             stopEqAnimation()
             collapsedRow?.visibility = View.GONE
             expandedCard?.visibility = View.GONE
-            targetW = dp(38)
-            targetH = dp(28)
+            targetW = dp((38 + (cfg.widthDeltaDp * 0.4f).roundToInt()).coerceIn(28, 120)) + notchEarPx * 2
+            targetH = dp((28 + (cfg.heightDeltaDp * 0.6f).roundToInt()).coerceIn(20, 62)) +
+                (if (cfg.notchStyle) dp(6) else 0)
         } else if (!expanded) {
             // Collapsed dynamicSpot pill wrapping symmetrically around the Galaxy S23+ camera hole!
             expandedCard?.visibility = View.GONE
@@ -700,10 +713,11 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 }
             }
 
-            // Default width 134dp cleanly flanks the ~26dp Galaxy S23+ center camera hole!
+            // Default width 132dp cleanly flanks the ~26dp Galaxy S23+ center camera hole!
             val baseCollapsedW = if (item.isTimer) 148 else 132
-            targetW = dp((baseCollapsedW + (cfg.widthDeltaDp * 0.45f).roundToInt()).coerceIn(104, 240))
-            targetH = dp((36 + (cfg.heightDeltaDp * 0.4f).roundToInt()).coerceIn(30, 52))
+            targetW = dp((baseCollapsedW + (cfg.widthDeltaDp * 0.45f).roundToInt()).coerceIn(104, 240)) + notchEarPx * 2
+            targetH = dp((36 + (cfg.heightDeltaDp * 0.6f).roundToInt()).coerceIn(24, 68)) +
+                (if (cfg.notchStyle) dp(6) else 0)
         } else {
             // Expanded dynamicSpot notification card
             stopEqAnimation()
@@ -720,13 +734,16 @@ class DynamicIslandOverlayService : AccessibilityService() {
             rebuildActionButtons(item, cfg)
 
             val screenW = resources.displayMetrics.widthPixels
-            targetW = ((screenW - dp(24)) * (cfg.maxWidthPct / 100f)).roundToInt().coerceAtLeast(dp(260))
+            val bodyW = ((screenW - dp(24)) * (cfg.maxWidthPct / 100f)).roundToInt().coerceAtLeast(dp(260))
+            val innerW = (bodyW - notchEarPx * 2).coerceAtLeast(dp(236))
+            targetW = if (cfg.notchStyle) innerW + notchEarPx * 2 else bodyW
 
             expandedCard?.measure(
-                View.MeasureSpec.makeMeasureSpec(targetW, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(innerW, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             )
-            targetH = (expandedCard?.measuredHeight ?: dp(136)).coerceAtLeast(dp(112))
+            val measuredH = expandedCard?.measuredHeight ?: dp(136)
+            targetH = (measuredH + dp((cfg.heightDeltaDp * 0.5f).roundToInt())).coerceAtLeast(dp(96))
         }
 
         // 실험실: AMOLED 번인 방지 픽셀 시프트 (±1dp 순환)
@@ -871,8 +888,17 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
     }
 
-    /** 그라데이션 없는 순수 플랫 배경 (기본: 리얼 OLED 블랙 #000000) */
-    private fun buildSolidBackground(cfg: SpotConfig, isExpanded: Boolean, item: SpotPayload?): GradientDrawable {
+    /** Android 9+ 디스플레이 컷아웃 영역까지 밀착해 y=0 노치가 상단 베젤과 자연스럽게 연결되도록 설정 */
+    private fun applyDisplayCutoutMode(params: WindowManager.LayoutParams) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+    }
+
+    /** 그라데이션 없는 순수 플랫 배경 (노치 모드 시 상단 베젤과 이어지는 오목 숄더 이어 적용) */
+    private fun buildSolidBackground(cfg: SpotConfig, isExpanded: Boolean, item: SpotPayload?): Drawable {
         val bgColor = when (cfg.colorMode) {
             "app" -> item?.accentColor ?: Color.parseColor("#000000")
             "auto" -> if (item != null && item.isMedia) Color.parseColor("#0F1D15") else Color.parseColor("#000000")
@@ -880,16 +906,108 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
         val maxRadius = if (isExpanded) dp(30) else dp(24)
         val radius = maxRadius * (cfg.cornerRadiusPct / 100f)
+        if (cfg.notchStyle) {
+            return NotchBezelDrawable(
+                fillColor = bgColor,
+                strokeColor = Color.parseColor("#1D2127"),
+                strokeWidthPx = dp(1).toFloat(),
+                earRadiusPx = dp(12).toFloat(),
+                bottomRadiusPx = radius,
+            )
+        }
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(bgColor)
             setStroke(dp(1), Color.parseColor("#1D2127"))
-            cornerRadii = if (cfg.notchStyle) {
-                floatArrayOf(0f, 0f, 0f, 0f, radius, radius, radius, radius)
-            } else {
-                floatArrayOf(radius, radius, radius, radius, radius, radius, radius, radius)
-            }
+            cornerRadius = radius
         }
+    }
+
+    /**
+     * 상단 테두리 이음새 없이 디스플레이 베젤과 C1 연속 곡선으로 이어지는 플랫 노치 Drawable
+     */
+    private class NotchBezelDrawable(
+        fillColor: Int,
+        strokeColor: Int,
+        private val strokeWidthPx: Float,
+        private val earRadiusPx: Float,
+        private val bottomRadiusPx: Float,
+    ) : Drawable() {
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = fillColor
+        }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = strokeColor
+            strokeWidth = strokeWidthPx
+        }
+        private val fillPath = Path()
+        private val contourPath = Path()
+        private val arcRect = RectF()
+
+        override fun draw(canvas: Canvas) {
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            if (w <= 0f || h <= 0f) return
+
+            val ear = earRadiusPx.coerceAtMost(minOf(w / 4f, h / 2f))
+            val bodyW = (w - ear * 2f).coerceAtLeast(1f)
+            val br = bottomRadiusPx.coerceIn(0f, minOf(bodyW / 2f, (h - ear).coerceAtLeast(0f)))
+
+            // Closed path for flat solid fill (flush along y = 0)
+            fillPath.reset()
+            fillPath.moveTo(0f, 0f)
+            fillPath.lineTo(w, 0f)
+            // Right concave outer ear: (w, 0) -> (w - ear, ear) around center (w, ear)
+            arcRect.set(w - ear, 0f, w + ear, ear * 2f)
+            fillPath.arcTo(arcRect, 270f, -90f)
+            // Right vertical wall down to bottom-right curve
+            fillPath.lineTo(w - ear, h - br)
+            arcRect.set(w - ear - br * 2f, h - br * 2f, w - ear, h)
+            fillPath.arcTo(arcRect, 0f, 90f)
+            // Bottom edge
+            fillPath.lineTo(ear + br, h)
+            // Bottom-left curve
+            arcRect.set(ear, h - br * 2f, ear + br * 2f, h)
+            fillPath.arcTo(arcRect, 90f, 90f)
+            // Left vertical wall up to left concave outer ear
+            fillPath.lineTo(ear, ear)
+            // Left concave outer ear: (ear, ear) -> (0, 0) around center (0, ear)
+            arcRect.set(-ear, 0f, ear, ear * 2f)
+            fillPath.arcTo(arcRect, 0f, -90f)
+            fillPath.close()
+            canvas.drawPath(fillPath, fillPaint)
+
+            // Subtle outline ONLY along the visible bottom/side contour (no top bezel seam!)
+            contourPath.reset()
+            contourPath.moveTo(w, 0f)
+            arcRect.set(w - ear, 0f, w + ear, ear * 2f)
+            contourPath.arcTo(arcRect, 270f, -90f)
+            contourPath.lineTo(w - ear, h - br)
+            arcRect.set(w - ear - br * 2f, h - br * 2f, w - ear, h)
+            contourPath.arcTo(arcRect, 0f, 90f)
+            contourPath.lineTo(ear + br, h)
+            arcRect.set(ear, h - br * 2f, ear + br * 2f, h)
+            contourPath.arcTo(arcRect, 90f, 90f)
+            contourPath.lineTo(ear, ear)
+            arcRect.set(-ear, 0f, ear, ear * 2f)
+            contourPath.arcTo(arcRect, 0f, -90f)
+            canvas.drawPath(contourPath, strokePaint)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            fillPaint.alpha = alpha
+            strokePaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            fillPaint.colorFilter = colorFilter
+            strokePaint.colorFilter = colorFilter
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
     private fun circularCrop(source: Bitmap?): Bitmap? {

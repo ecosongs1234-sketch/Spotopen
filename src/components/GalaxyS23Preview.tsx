@@ -105,6 +105,14 @@ export function GalaxyS23Preview({
     showPopup;
 
   const isLandscape = previewMode === 'landscape';
+  const effectiveBg =
+    settings.colorMode === 'default' && settings.defaultColor === '#090A0C'
+      ? '#000000'
+      : surfaceColor;
+  const isNotchFlush = settings.notchStyle && !isLandscape;
+  const earSize = 12;
+  const collapsedHeightPx = Math.max(24, dims.heightPx + (isNotchFlush ? 8 : 0));
+  const expandedMinHeightPx = Math.max(96, dims.heightPx + (isNotchFlush ? 8 : 0));
 
   return (
     <section
@@ -179,7 +187,7 @@ export function GalaxyS23Preview({
                 opacity: settings.interactiveStatusBar && expanded && activeNotification ? 0 : 1,
               }}
             >
-              <Wifi className="w-3 h-3" aria-hidden="true" />
+              {!showDualPill && <Wifi className="w-3 h-3" aria-hidden="true" />}
               {!showDualPill && <span>5G</span>}
               <span>84%</span>
             </div>
@@ -206,26 +214,72 @@ export function GalaxyS23Preview({
                   style={{
                     width: `${
                       expanded
-                        ? Math.min(272, isLandscape ? 270 : 272)
+                        ? Math.min(isNotchFlush ? 256 : 272, isLandscape ? 270 : 272)
                         : activeNotification
-                          ? Math.max(96, Math.min(138, dims.widthPx - 24))
+                          ? isNotchFlush
+                            ? Math.max(92, Math.min(124, dims.widthPx - 32))
+                            : Math.max(96, Math.min(144, dims.widthPx - 24))
                           : dims.widthPx
                     }px`,
-                    minHeight: `${expanded ? 112 : activeNotification ? Math.max(28, dims.heightPx - 4) : dims.heightPx}px`,
-                    backgroundColor: surfaceColor,
-                    borderRadius: settings.notchStyle
+                    height: expanded ? undefined : `${collapsedHeightPx}px`,
+                    minHeight: `${expanded ? expandedMinHeightPx : collapsedHeightPx}px`,
+                    backgroundColor: effectiveBg,
+                    borderRadius: isNotchFlush
                       ? `0 0 ${dims.borderRadiusPx}px ${dims.borderRadiusPx}px`
-                      : `${dims.borderRadiusPx}px`,
+                      : settings.notchStyle
+                        ? `0 0 ${dims.borderRadiusPx}px ${dims.borderRadiusPx}px`
+                        : `${dims.borderRadiusPx}px`,
                     maxWidth: `${dims.maxExpandedWidthPct}%`,
                   }}
-                  className={`border border-[#2A2F36] text-left text-[#F2F4F7] transition-all ${durationClass}`}
+                  className={`relative text-left text-[#F2F4F7] transition-all ${durationClass} ${
+                    isNotchFlush
+                      ? 'border-0'
+                      : 'border border-[#2A2F36]'
+                  }`}
                 >
+                  {/* Seamless concave outer shoulder ears + top bezel bridge for Notch Mode */}
+                  {isNotchFlush && (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -top-[2px] -left-[1px] -right-[1px] h-[3px]"
+                        style={{ backgroundColor: effectiveBg }}
+                      />
+                      <svg
+                        data-testid="notch-ear-left"
+                        aria-hidden="true"
+                        width={earSize}
+                        height={earSize}
+                        viewBox={`0 0 ${earSize} ${earSize}`}
+                        className="pointer-events-none absolute top-0 -left-[12px] block"
+                      >
+                        <path
+                          d={`M0,0 L${earSize},0 L${earSize},${earSize} A${earSize},${earSize} 0 0,0 0,0 Z`}
+                          fill={effectiveBg}
+                        />
+                      </svg>
+                      <svg
+                        data-testid="notch-ear-right"
+                        aria-hidden="true"
+                        width={earSize}
+                        height={earSize}
+                        viewBox={`0 0 ${earSize} ${earSize}`}
+                        className="pointer-events-none absolute top-0 -right-[12px] block"
+                      >
+                        <path
+                          d={`M0,0 L${earSize},0 A${earSize},${earSize} 0 0,0 0,${earSize} Z`}
+                          fill={effectiveBg}
+                        />
+                      </svg>
+                    </>
+                  )}
+
                   {!activeNotification ? (
                     <button
                       type="button"
                       aria-label="가상 펀치홀"
                       onClick={onToggleExpand}
-                      className="block h-[26px] w-full cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9FD3]"
+                      className="block h-full w-full cursor-pointer rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9FD3]"
                     />
                   ) : !expanded ? (
                     /* Collapsed dynamicSpot 3-zone pill flanking the S23+ punch-hole */
@@ -233,7 +287,8 @@ export function GalaxyS23Preview({
                       type="button"
                       aria-label="팝업 확장"
                       onClick={onToggleExpand}
-                      className="w-full h-full flex items-center justify-between px-2 py-1 min-h-[30px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9FD3] rounded-[inherit]"
+                      style={{ paddingTop: isNotchFlush ? '8px' : undefined }}
+                      className="w-full h-full flex items-center justify-between px-2 py-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B9FD3] rounded-[inherit]"
                     >
                       <span
                         className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
@@ -270,7 +325,10 @@ export function GalaxyS23Preview({
                     </button>
                   ) : (
                     /* Expanded card */
-                    <div className="flex flex-col gap-2.5 px-3.5 py-3">
+                    <div
+                      className="flex flex-col gap-2.5 px-3.5 py-3"
+                      style={{ paddingTop: isNotchFlush ? '16px' : undefined }}
+                    >
                       <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
@@ -393,12 +451,13 @@ export function GalaxyS23Preview({
                     type="button"
                     aria-label={`두 번째 알림 보기: ${secondaryNotification.title}`}
                     onClick={onCycleNext}
-                    className="absolute left-[calc(100%+6px)] flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full border border-[#2A2F36] cursor-pointer"
+                    className={`absolute flex shrink-0 items-center justify-center rounded-full border border-[#2A2F36] cursor-pointer ${
+                      isNotchFlush
+                        ? 'left-[calc(100%+8px)] top-1.5 h-[26px] w-[26px]'
+                        : 'left-[calc(100%+6px)] h-[28px] w-[28px]'
+                    }`}
                     style={{
-                      backgroundColor:
-                        settings.colorMode === 'default' && settings.defaultColor === '#090A0C'
-                          ? '#000000'
-                          : surfaceColor,
+                      backgroundColor: effectiveBg,
                     }}
                   >
                     {renderCategoryIcon(secondaryNotification.category, secondaryNotification.accentColor)}
