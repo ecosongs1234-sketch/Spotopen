@@ -5,6 +5,7 @@ export type SettingsRoute =
   | 'appearance'
   | 'position'
   | 'lockscreen'
+  | 'lab'
   | 'export';
 
 export type PreviewMode = 'home' | 'lockscreen' | 'landscape';
@@ -96,6 +97,15 @@ export interface SpotSettings {
   lockscreenWidthPct: number;
   lockscreenHeightDp: number;
   samsungNowBarCompat: boolean;
+
+  // 실험실 (글로벌 구글 리뷰 개선 기능)
+  labBurnInShift: boolean;
+  labAutoHideLandscape: boolean;
+  labSpamCooldownSec: number;
+  labPassThroughIdle: boolean;
+  labEcoBatterySaver: boolean;
+  labAutoCollapseSec: number;
+  labStrictPrivacy: boolean;
 }
 
 export interface SpotNotification {
@@ -205,6 +215,14 @@ export const DEFAULT_SETTINGS: SpotSettings = {
   lockscreenWidthPct: 58,
   lockscreenHeightDp: 54,
   samsungNowBarCompat: false,
+
+  labBurnInShift: true,
+  labAutoHideLandscape: true,
+  labSpamCooldownSec: 5,
+  labPassThroughIdle: true,
+  labEcoBatterySaver: true,
+  labAutoCollapseSec: 5,
+  labStrictPrivacy: true,
 };
 
 export const DEMO_NOTIFICATIONS: SpotNotification[] = [

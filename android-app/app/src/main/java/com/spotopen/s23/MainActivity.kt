@@ -3,9 +3,13 @@ package com.spotopen.s23
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.Button
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -16,76 +20,156 @@ import androidx.core.app.NotificationManagerCompat
 import com.spotopen.s23.data.SpotPrefs
 import com.spotopen.s23.service.DynamicIslandOverlayService
 
+/**
+ * SpotOpen · Galaxy S23+ 설정 및 실험실 화면
+ * - 그라데이션 없는 심플 플랫 다크 UI
+ * - 넉넉한 여백과 카드 단위 구분으로 편안한 가독성
+ * - 3개 탭: 설정 / 실험실 (글로벌 리뷰 개선) / 권한·정보
+ */
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var notifStatusText: TextView
-    private lateinit var accessStatusText: TextView
+    private var currentTab = "settings" // "settings" | "lab" | "info"
+    private lateinit var contentContainer: LinearLayout
+    private lateinit var tabSettingsBtn: TextView
+    private lateinit var tabLabBtn: TextView
+    private lateinit var tabInfoBtn: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val cfg = SpotPrefs.load(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#111316"))
-            setPadding(44, 60, 44, 60)
         }
 
-        val header = TextView(this).apply {
-            text = "SpotOpen · Galaxy S23+"
-            textSize = 22f
+        // ---- 상단 브랜드 헤더 (로고 + 타이틀) ----
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(22), dp(28), dp(22), dp(18))
+        }
+
+        val logo = ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                marginEnd = dp(14)
+            }
+        }
+
+        val titleStack = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        titleStack.addView(TextView(this).apply {
+            text = "SpotOpen"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             setTextColor(Color.parseColor("#F2F4F7"))
-        }
-        val subtitle = TextView(this).apply {
-            text = "전체 기능 무료 · OLED 플랫 블랙 · dynamicSpot 스타일"
-            textSize = 13f
+        })
+        titleStack.addView(TextView(this).apply {
+            text = "Galaxy S23+ · 모든 기능 무료"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTextColor(Color.parseColor("#9AA3AE"))
-            setPadding(0, 8, 0, 28)
-        }
-        root.addView(header)
-        root.addView(subtitle)
+            setPadding(0, dp(2), 0, 0)
+        })
 
-        // 실시간 권한 상태 표시
-        notifStatusText = TextView(this).apply {
-            textSize = 13f
-            setPadding(24, 20, 24, 8)
-            setBackgroundColor(Color.parseColor("#1A1D21"))
+        header.addView(logo)
+        header.addView(titleStack)
+        root.addView(header)
+
+        // ---- 깔끔한 3단 세그먼트 탭 ----
+        val tabBarWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(20), 0, dp(20), dp(14))
         }
-        accessStatusText = TextView(this).apply {
-            textSize = 13f
-            setPadding(24, 8, 24, 20)
-            setBackgroundColor(Color.parseColor("#1A1D21"))
+        val tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = cardDrawable("#1A1D21", "#272B31", 14)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = 20 }
+            )
         }
-        root.addView(notifStatusText)
-        root.addView(accessStatusText)
 
-        root.addView(actionButton("1. 알림 접근 권한 설정") {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        })
-        root.addView(actionButton("2. 접근성(펀치홀 오버레이) 설정") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        })
+        tabSettingsBtn = createTabButton("설정") {
+            currentTab = "settings"
+            renderTabs()
+        }
+        tabLabBtn = createTabButton("실험실") {
+            currentTab = "lab"
+            renderTabs()
+        }
+        tabInfoBtn = createTabButton("권한 · 정보") {
+            currentTab = "info"
+            renderTabs()
+        }
 
-        // 알림 종류별 즉시 테스트 버튼
+        tabBar.addView(tabSettingsBtn)
+        tabBar.addView(tabLabBtn)
+        tabBar.addView(tabInfoBtn)
+        tabBarWrap.addView(tabBar)
+        root.addView(tabBarWrap)
+
+        // ---- 스크롤 본문 ----
+        contentContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(6), dp(20), dp(40))
+        }
+
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#111316"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            )
+            addView(contentContainer)
+        }
+        root.addView(scroll)
+
+        setContentView(root)
+        renderTabs()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        renderTabs()
+    }
+
+    private fun renderTabs() {
+        styleTabButton(tabSettingsBtn, currentTab == "settings")
+        styleTabButton(tabLabBtn, currentTab == "lab")
+        styleTabButton(tabInfoBtn, currentTab == "info")
+
+        contentContainer.removeAllViews()
+        when (currentTab) {
+            "settings" -> renderSettingsTab()
+            "lab" -> renderLabTab()
+            else -> renderInfoTab()
+        }
+    }
+
+    private fun renderSettingsTab() {
+        val cfg = SpotPrefs.load(this)
+
+        // 팝업 미리보기 테스트 카드
+        addSectionTitle("미리보기 테스트")
+        val testCard = createCard()
         val testRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = 28 }
+            setPadding(dp(14), dp(14), dp(14), dp(14))
         }
-        listOf("메시지" to "message", "음악" to "music", "타이머" to "timer").forEachIndexed { i, (label, kind) ->
-            val btn = Button(this).apply {
+        listOf("메시지" to "message", "음악" to "music", "타이머" to "timer").forEachIndexed { idx, (label, kind) ->
+            val btn = TextView(this).apply {
                 text = label
-                setBackgroundColor(Color.parseColor("#22262C"))
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 setTextColor(Color.parseColor("#F2F4F7"))
+                setPadding(dp(10), dp(12), dp(10), dp(12))
+                background = cardDrawable("#22262C", "#303640", 12)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (i > 0) marginStart = 12
+                    if (idx > 0) marginStart = dp(10)
                 }
                 setOnClickListener {
                     DynamicIslandOverlayService.instance?.previewSample(kind)
@@ -93,132 +177,409 @@ class MainActivity : AppCompatActivity() {
             }
             testRow.addView(btn)
         }
-        root.addView(testRow)
+        testCard.addView(testRow)
+        contentContainer.addView(testCard)
 
-        root.addView(toggleRow("알림 팝업 활성화", cfg.enabled) { checked ->
-            SpotPrefs.saveBoolean(this, "enabled", checked)
+        // 기본 동작 카드
+        addSectionTitle("기본 동작")
+        val mainCard = createCard()
+        addToggleRow(mainCard, "알림 팝업 활성화", "펀치홀 주변에 알림을 표시합니다", cfg.enabled) { v ->
+            SpotPrefs.saveBoolean(this, "enabled", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
-        })
-        root.addView(toggleRow("두 개의 팝업 허용 (보조 원형 버블)", cfg.allowTwoPopups) { checked ->
-            SpotPrefs.saveBoolean(this, "allow_two_popups", checked)
-            DynamicIslandOverlayService.instance?.refreshOverlay(true)
-        })
-        root.addView(toggleRow("메시지 알림 자동 확장", cfg.autoExpandMessages) { checked ->
-            SpotPrefs.saveBoolean(this, "auto_expand_messages", checked)
-        })
-        root.addView(toggleRow("항상 펀치홀 표시", cfg.alwaysShowCutout) { checked ->
-            SpotPrefs.saveBoolean(this, "always_show_cutout", checked)
-            DynamicIslandOverlayService.instance?.refreshOverlay(true)
-        })
-        root.addView(toggleRow("노치 형태로 표시", cfg.notchStyle) { checked ->
-            SpotPrefs.saveBoolean(this, "notch_style", checked)
-            DynamicIslandOverlayService.instance?.refreshOverlay(true)
-        })
-        root.addView(toggleRow("음악 비주얼라이저", cfg.showVisualizer) { checked ->
-            SpotPrefs.saveBoolean(this, "show_visualizer", checked)
-            DynamicIslandOverlayService.instance?.refreshOverlay(true)
-        })
-        root.addView(toggleRow("민감한 알림(OTP) 숨김", cfg.hideSensitiveContent) { checked ->
-            SpotPrefs.saveBoolean(this, "hide_sensitive_content", checked)
-        })
-
-        root.addView(sliderRow("가로 위치 보정 (dp)", cfg.offsetXDp + 40, 80, offset = -40) { value ->
-            SpotPrefs.saveInt(this, "offset_x_dp", value)
-            DynamicIslandOverlayService.instance?.refreshOverlay(false)
-        })
-        root.addView(sliderRow("세로 위치 보정 (dp)", cfg.offsetYDp, 40) { value ->
-            SpotPrefs.saveInt(this, "offset_y_dp", value)
-            DynamicIslandOverlayService.instance?.refreshOverlay(false)
-        })
-        root.addView(sliderRow("모서리 곡률 (%)", cfg.cornerRadiusPct, 100) { value ->
-            SpotPrefs.saveInt(this, "corner_radius_pct", value)
-            DynamicIslandOverlayService.instance?.refreshOverlay(false)
-        })
-
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#111316"))
-            addView(root)
         }
-        setContentView(scroll)
+        addDivider(mainCard)
+        addToggleRow(mainCard, "두 개의 팝업 허용", "알림이 여러 개일 때 옆에 원형 버블 표시", cfg.allowTwoPopups) { v ->
+            SpotPrefs.saveBoolean(this, "allow_two_popups", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(true)
+        }
+        addDivider(mainCard)
+        addToggleRow(mainCard, "메시지 알림 자동 확장", "메시지가 오면 자동으로 펼쳐서 확인", cfg.autoExpandMessages) { v ->
+            SpotPrefs.saveBoolean(this, "auto_expand_messages", v)
+        }
+        addDivider(mainCard)
+        addToggleRow(mainCard, "항상 펀치홀 표시", "대기 중에도 작은 알약을 유지합니다", cfg.alwaysShowCutout) { v ->
+            SpotPrefs.saveBoolean(this, "always_show_cutout", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(true)
+        }
+        contentContainer.addView(mainCard)
+
+        // 표시 방식 카드
+        addSectionTitle("표시 방식")
+        val styleCard = createCard()
+        addToggleRow(styleCard, "노치 형태로 표시", "상단 베젤에 붙은 형태로 표시합니다", cfg.notchStyle) { v ->
+            SpotPrefs.saveBoolean(this, "notch_style", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(true)
+        }
+        addDivider(styleCard)
+        addToggleRow(styleCard, "음악 비주얼라이저", "음악 재생 시 4단 이퀄라이저 막대 표시", cfg.showVisualizer) { v ->
+            SpotPrefs.saveBoolean(this, "show_visualizer", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(true)
+        }
+        addDivider(styleCard)
+        addToggleRow(styleCard, "민감한 알림(OTP) 숨김", "인증번호 문자를 팝업에서 보호합니다", cfg.hideSensitiveContent) { v ->
+            SpotPrefs.saveBoolean(this, "hide_sensitive_content", v)
+        }
+        contentContainer.addView(styleCard)
+
+        // 위치 및 크기 미세 조정 카드
+        addSectionTitle("위치 · 크기 (S23+)")
+        val posCard = createCard()
+        addSliderRow(posCard, "가로 위치 보정", cfg.offsetXDp + 40, 80, offset = -40, unit = "dp") { v ->
+            SpotPrefs.saveInt(this, "offset_x_dp", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+        }
+        addDivider(posCard)
+        addSliderRow(posCard, "세로 위치 보정", cfg.offsetYDp, 40, unit = "dp") { v ->
+            SpotPrefs.saveInt(this, "offset_y_dp", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+        }
+        addDivider(posCard)
+        addSliderRow(posCard, "가로 크기 조절", cfg.widthDeltaDp + 60, 120, offset = -60, unit = "dp") { v ->
+            SpotPrefs.saveInt(this, "width_delta_dp", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+        }
+        addDivider(posCard)
+        addSliderRow(posCard, "모서리 곡률", cfg.cornerRadiusPct, 100, unit = "%") { v ->
+            SpotPrefs.saveInt(this, "corner_radius_pct", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+        }
+        contentContainer.addView(posCard)
     }
 
-    override fun onResume() {
-        super.onResume()
+    private fun renderLabTab() {
+        val cfg = SpotPrefs.load(this)
+
+        val introCard = createCard()
+        introCard.addView(TextView(this).apply {
+            text = "글로벌 Google Play · Reddit · 갤럭시 리뷰에서 반복적으로 지적된 기존 dynamicSpot의 아쉬운 점들을 개선한 실험실 기능입니다."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setTextColor(Color.parseColor("#B6BEC8"))
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+        })
+        contentContainer.addView(introCard)
+
+        addSectionTitle("화면 보호 · 방해 방지")
+        val protectCard = createCard()
+        addToggleRow(
+            protectCard,
+            "AMOLED 번인 방지",
+            "주기적으로 팝업을 ±1dp 미세 이동해 소자 보호",
+            cfg.labBurnInShift,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "lab_burn_in_shift", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+        }
+        addDivider(protectCard)
+        addToggleRow(
+            protectCard,
+            "유튜브 · 게임 가로 화면 자동 숨김",
+            "가로 전체 화면에서 UI 가림과 오터치 방지",
+            cfg.labAutoHideLandscape,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "lab_auto_hide_landscape", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+        }
+        addDivider(protectCard)
+        addToggleRow(
+            protectCard,
+            "대기 중 상단 터치 통과",
+            "알림 없을 때 상태표시줄과 뒤로가기 터치 허용",
+            cfg.labPassThroughIdle,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "lab_pass_through_idle", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+        }
+        contentContainer.addView(protectCard)
+
+        addSectionTitle("알림 피로도 · 배터리 개선")
+        val smartCard = createCard()
+        addToggleRow(
+            smartCard,
+            "저전력 절전 모드 (배터리 20% 이하)",
+            "배터리 부족 시 이퀄라이저 주사율을 낮춤",
+            cfg.labEcoBatterySaver,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "lab_eco_battery_saver", v)
+        }
+        addDivider(smartCard)
+        addSliderRow(smartCard, "단톡방 도배 방지 쿨다운", cfg.labSpamCooldownSec, 15, unit = "초") { v ->
+            SpotPrefs.saveInt(this, "lab_spam_cooldown_sec", v)
+        }
+        addDivider(smartCard)
+        addSliderRow(smartCard, "확장 팝업 자동 닫힘 (0=수동)", cfg.labAutoCollapseSec, 10, unit = "초") { v ->
+            SpotPrefs.saveInt(this, "lab_auto_collapse_sec", v)
+        }
+        contentContainer.addView(smartCard)
+
+        addSectionTitle("보안 · One UI 중복 알림")
+        val privacyCard = createCard()
+        addToggleRow(
+            privacyCard,
+            "강화 프라이버시 보호",
+            "OTP·비밀번호·계좌·카드번호 문구 추가 숨김",
+            cfg.labStrictPrivacy,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "lab_strict_privacy", v)
+        }
+        addDivider(privacyCard)
+        addActionRow(
+            privacyCard,
+            "삼성 기본 팝업 끄기 (중복 방지)",
+            "One UI 알림 팝업 스타일 설정 열기",
+        ) {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS))
+            }
+        }
+        contentContainer.addView(privacyCard)
+    }
+
+    private fun renderInfoTab() {
         val notifGranted = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
         val accessGranted = DynamicIslandOverlayService.instance != null
 
-        notifStatusText.text = if (notifGranted) "알림 접근 권한: 허용됨" else "알림 접근 권한: 미허용 (아래 1번 눌러주세요)"
-        notifStatusText.setTextColor(Color.parseColor(if (notifGranted) "#3BA56A" else "#D9B643"))
+        addSectionTitle("필수 권한 상태")
+        val statusCard = createCard()
+        statusCard.addView(TextView(this).apply {
+            text = if (notifGranted) "알림 접근 권한  ·  허용됨" else "알림 접근 권한  ·  미허용"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(Color.parseColor(if (notifGranted) "#3BA56A" else "#D9B643"))
+            setPadding(dp(18), dp(18), dp(18), dp(12))
+        })
+        addDivider(statusCard)
+        statusCard.addView(TextView(this).apply {
+            text = if (accessGranted) "접근성 오버레이  ·  실행 중" else "접근성 오버레이  ·  꺼짐"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(Color.parseColor(if (accessGranted) "#3BA56A" else "#D9B643"))
+            setPadding(dp(18), dp(12), dp(18), dp(18))
+        })
+        contentContainer.addView(statusCard)
 
-        accessStatusText.text = if (accessGranted) "접근성 오버레이: 실행 중" else "접근성 오버레이: 꺼짐 (아래 2번 눌러주세요)"
-        accessStatusText.setTextColor(Color.parseColor(if (accessGranted) "#3BA56A" else "#D9B643"))
+        addSectionTitle("빠른 설정 이동")
+        val permCard = createCard()
+        addActionRow(permCard, "1. 알림 접근 권한 열기", "모든 앱 알림 수신에 필요") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        addDivider(permCard)
+        addActionRow(permCard, "2. 접근성 오버레이 열기", "펀치홀 위 팝업 표시에 필요") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        addDivider(permCard)
+        addActionRow(permCard, "3. 배터리 제한 없음 설정", "갤럭시 백그라운드 종료 방지") {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+        }
+        contentContainer.addView(permCard)
+
+        addSectionTitle("개인정보 안전 안내")
+        val aboutCard = createCard()
+        aboutCard.addView(TextView(this).apply {
+            text = "SpotOpen은 인터넷 권한(INTERNET)을 전혀 요청하지 않아 외부로 어떤 알림이나 개인정보도 전송되지 않는 100% 오프라인 무료 앱입니다."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setTextColor(Color.parseColor("#9AA3AE"))
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+        })
+        contentContainer.addView(aboutCard)
     }
 
-    private fun actionButton(label: String, onClick: () -> Unit): Button {
-        return Button(this).apply {
+    private fun createTabButton(label: String, onClick: () -> Unit): TextView {
+        return TextView(this).apply {
             text = label
-            setBackgroundColor(Color.parseColor("#5B9FD3"))
-            setTextColor(Color.parseColor("#0B1520"))
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setPadding(dp(8), dp(11), dp(8), dp(11))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener { onClick() }
-        }.also {
-            it.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = 16 }
         }
     }
 
-    private fun toggleRow(label: String, initial: Boolean, onToggle: (Boolean) -> Unit): Switch {
-        return Switch(this).apply {
-            text = label
-            isChecked = initial
+    private fun styleTabButton(btn: TextView, active: Boolean) {
+        if (active) {
+            btn.setTextColor(Color.parseColor("#0B1520"))
+            btn.background = cardDrawable("#5B9FD3", "#5B9FD3", 10)
+        } else {
+            btn.setTextColor(Color.parseColor("#9AA3AE"))
+            btn.background = null
+        }
+    }
+
+    private fun addSectionTitle(text: String) {
+        contentContainer.addView(TextView(this).apply {
+            this.text = text
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(Color.parseColor("#5B9FD3"))
+            setPadding(dp(4), dp(22), dp(4), dp(10))
+        })
+    }
+
+    private fun createCard(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardDrawable("#1A1D21", "#272B31", 16)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+    }
+
+    private fun addDivider(parent: LinearLayout) {
+        parent.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor("#252A30"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(1),
+            ).apply {
+                marginStart = dp(18)
+                marginEnd = dp(18)
+            }
+        })
+    }
+
+    private fun addToggleRow(
+        parent: LinearLayout,
+        title: String,
+        subtitle: String,
+        initial: Boolean,
+        onToggle: (Boolean) -> Unit,
+    ) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(16), dp(16), dp(16))
+        }
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(14)
+            }
+        }
+        textCol.addView(TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTextColor(Color.parseColor("#F2F4F7"))
-            setPadding(24, 28, 24, 28)
-            setBackgroundColor(Color.parseColor("#1A1D21"))
-            setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
-        }.also {
-            it.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = 10 }
+        })
+        textCol.addView(TextView(this).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(Color.parseColor("#9AA3AE"))
+            setPadding(0, dp(3), 0, 0)
+        })
+
+        val sw = Switch(this).apply {
+            isChecked = initial
+            setOnCheckedChangeListener { _, checked -> onToggle(checked) }
         }
+        row.setOnClickListener { sw.toggle() }
+
+        row.addView(textCol)
+        row.addView(sw)
+        parent.addView(row)
     }
 
-    private fun sliderRow(
+    private fun addActionRow(
+        parent: LinearLayout,
+        title: String,
+        subtitle: String,
+        onClick: () -> Unit,
+    ) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            setOnClickListener { onClick() }
+        }
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        textCol.addView(TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(Color.parseColor("#F2F4F7"))
+        })
+        textCol.addView(TextView(this).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(Color.parseColor("#9AA3AE"))
+            setPadding(0, dp(3), 0, 0)
+        })
+        val chevron = TextView(this).apply {
+            text = "›"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setTextColor(Color.parseColor("#6E7886"))
+        }
+        row.addView(textCol)
+        row.addView(chevron)
+        parent.addView(row)
+    }
+
+    private fun addSliderRow(
+        parent: LinearLayout,
         label: String,
         initialProgress: Int,
         maxVal: Int,
         offset: Int = 0,
+        unit: String = "",
         onChange: (Int) -> Unit,
-    ): LinearLayout {
-        return LinearLayout(this).apply {
+    ) {
+        val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 20, 24, 20)
-            setBackgroundColor(Color.parseColor("#1A1D21"))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = 10 }
+            setPadding(dp(18), dp(16), dp(18), dp(14))
+        }
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        val caption = TextView(this).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTextColor(Color.parseColor("#F2F4F7"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val valueText = TextView(this).apply {
+            text = "${initialProgress + offset} $unit"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#5B9FD3"))
+        }
+        topRow.addView(caption)
+        topRow.addView(valueText)
 
-            val caption = TextView(this@MainActivity).apply {
-                text = "$label: ${initialProgress + offset}"
-                setTextColor(Color.parseColor("#F2F4F7"))
-            }
-            val bar = SeekBar(this@MainActivity).apply {
-                max = maxVal
-                progress = initialProgress.coerceIn(0, maxVal)
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                        val real = progress + offset
-                        caption.text = "$label: $real"
-                        onChange(real)
-                    }
-                    override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-                })
-            }
-            addView(caption)
-            addView(bar)
+        val bar = SeekBar(this).apply {
+            max = maxVal
+            progress = initialProgress.coerceIn(0, maxVal)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val real = progress + offset
+                    valueText.text = "$real $unit"
+                    onChange(real)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        box.addView(topRow)
+        box.addView(bar)
+        parent.addView(box)
+    }
+
+    private fun cardDrawable(fillHex: String, strokeHex: String, radiusDp: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(Color.parseColor(fillHex))
+            setStroke(dp(1), Color.parseColor(strokeHex))
+            cornerRadius = dp(radiusDp).toFloat()
         }
     }
+
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
 }

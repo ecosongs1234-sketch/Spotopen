@@ -5,6 +5,7 @@ import android.animation.AnimatorSet
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
@@ -14,6 +15,7 @@ import android.graphics.PixelFormat
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -72,6 +74,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
     private var expanded = false
     private var morphAnimator: AnimatorSet? = null
     private var autoCollapseTask: Runnable? = null
+    private var burnInTask: Runnable? = null
+    private var burnInStep = 0
 
     private var currentW = 0
     private var currentH = 0
@@ -84,6 +88,12 @@ class DynamicIslandOverlayService : AccessibilityService() {
         instance = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         createOverlay()
+        scheduleBurnInShift()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshOverlay(animate = false)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -97,6 +107,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
 
     override fun onDestroy() {
         stopEqAnimation()
+        burnInTask?.let { mainHandler.removeCallbacks(it) }
         autoCollapseTask?.let { mainHandler.removeCallbacks(it) }
         morphAnimator?.cancel()
         rootWrapper?.let { runCatching { windowManager?.removeView(it) } }
@@ -114,14 +125,18 @@ class DynamicIslandOverlayService : AccessibilityService() {
             } else {
                 queue.add(0, payload)
             }
-            // 실제 dynamicSpot처럼 새 메시지 알림 도착 시 잠깐 자동 펼침 또는 탄성 펄스
-            if (cfg.autoExpandMessages && !payload.isMedia && !payload.isTimer) {
-                expanded = true
-                scheduleAutoCollapse(4200L)
-            } else if (!expanded) {
-                pulseCollapsed()
+            // 실험실: 단톡방 도배 쿨다운 중이면 조용히 내용만 갱신하고 재확장/바운스 방지
+            if (!payload.silentUpdate) {
+                if (cfg.autoExpandMessages && !payload.isMedia && !payload.isTimer) {
+                    expanded = true
+                    if (cfg.labAutoCollapseSec > 0) {
+                        scheduleAutoCollapse(cfg.labAutoCollapseSec * 1000L)
+                    }
+                } else if (!expanded) {
+                    pulseCollapsed()
+                }
             }
-            refreshOverlay(animate = true)
+            refreshOverlay(animate = !payload.silentUpdate)
         }
     }
 
@@ -555,11 +570,33 @@ class DynamicIslandOverlayService : AccessibilityService() {
             .start()
     }
 
+    private fun scheduleBurnInShift() {
+        burnInTask?.let { mainHandler.removeCallbacks(it) }
+        val task = object : Runnable {
+            override fun run() {
+                burnInStep = (burnInStep + 1) % 4
+                refreshOverlay(animate = false)
+                mainHandler.postDelayed(this, 60_000L)
+            }
+        }
+        burnInTask = task
+        mainHandler.postDelayed(task, 60_000L)
+    }
+
+    private fun isEcoBatteryMode(cfg: SpotConfig): Boolean {
+        if (!cfg.labEcoBatterySaver) return false
+        val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
+        val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        return pct in 1..20
+    }
+
     private fun updateVisibilityOnly() {
         val wrapper = rootWrapper ?: return
         val cfg = SpotPrefs.load(this)
         val item = queue.firstOrNull()
+        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val shouldHide = !cfg.enabled ||
+            (cfg.labAutoHideLandscape && isLandscape) ||
             (cfg.hideWhenAppOpen && item != null && item.packageName == activePackage && item.packageName != packageName) ||
             (item == null && !cfg.alwaysShowCutout)
         wrapper.visibility = if (shouldHide) View.GONE else View.VISIBLE
@@ -571,6 +608,14 @@ class DynamicIslandOverlayService : AccessibilityService() {
         val params = windowParams ?: return
         val cfg = SpotPrefs.load(this)
         val item = queue.firstOrNull()
+        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+        // 실험실: 유튜브·게임 가로 전체 화면 자동 숨김
+        if (cfg.labAutoHideLandscape && isLandscape) {
+            stopEqAnimation()
+            wrapper.visibility = View.GONE
+            return
+        }
 
         if (!cfg.enabled || (item == null && !cfg.alwaysShowCutout)) {
             stopEqAnimation()
@@ -586,6 +631,16 @@ class DynamicIslandOverlayService : AccessibilityService() {
 
         wrapper.visibility = View.VISIBLE
         pill.background = buildSolidBackground(cfg, expanded, item)
+
+        // 실험실: 대기 중(알림 없음)일 때 상단 터치가 아래 앱으로 통과되도록 설정
+        val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        params.flags = if (cfg.labPassThroughIdle && item == null) {
+            baseFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        } else {
+            baseFlags
+        }
 
         val secondary = if (cfg.allowTwoPopups && !expanded && queue.size >= 2) queue[1] else null
         val leftSpacer = wrapper.findViewWithTag<View>("dual_left_spacer")
@@ -674,10 +729,16 @@ class DynamicIslandOverlayService : AccessibilityService() {
             targetH = (expandedCard?.measuredHeight ?: dp(136)).coerceAtLeast(dp(112))
         }
 
-        // Update position right on the Galaxy S23+ punch-hole
-        params.x = dp(cfg.offsetXDp)
-        params.y = if (cfg.notchStyle) 0 else dp(cfg.offsetYDp)
+        // 실험실: AMOLED 번인 방지 픽셀 시프트 (±1dp 순환)
+        val shiftX = if (cfg.labBurnInShift && !expanded) listOf(0, 1, 0, -1)[burnInStep] else 0
+        val shiftY = if (cfg.labBurnInShift && !expanded && !cfg.notchStyle) listOf(0, 0, 1, 0)[burnInStep] else 0
+        params.x = dp(cfg.offsetXDp + shiftX)
+        params.y = if (cfg.notchStyle) 0 else dp(cfg.offsetYDp + shiftY)
         runCatching { windowManager?.updateViewLayout(wrapper, params) }
+
+        if (expanded && cfg.labAutoCollapseSec > 0) {
+            scheduleAutoCollapse(cfg.labAutoCollapseSec * 1000L)
+        }
 
         if (animate) {
             animatePillSize(targetW, targetH, cfg.fastAnimation)
@@ -784,13 +845,15 @@ class DynamicIslandOverlayService : AccessibilityService() {
 
     private fun startEqAnimation() {
         if (eqAnimator != null) return
+        val cfg = SpotPrefs.load(this)
+        val intervalMs = if (isEcoBatteryMode(cfg)) 420L else 160L
         val runner = object : Runnable {
             override fun run() {
                 eqBars.forEach { bar ->
                     val h = dp(4 + (Math.random() * 10).roundToInt())
                     bar.layoutParams = (bar.layoutParams as LinearLayout.LayoutParams).apply { height = h }
                 }
-                mainHandler.postDelayed(this, 160L)
+                mainHandler.postDelayed(this, intervalMs)
             }
         }
         eqAnimator = runner

@@ -5,6 +5,7 @@ import {
   ChevronRight,
   ChevronUp,
   Download,
+  FlaskConical,
   Maximize2,
   MessageSquare,
   Minimize2,
@@ -97,6 +98,12 @@ export function SettingsPanels({
             title="Lockscreen Apps"
             subtitle="잠금 화면의 실시간 활동 · Samsung Now Bar 호환"
             onClick={() => onNavigate('lockscreen')}
+          />
+          <NavRow
+            icon={<FlaskConical className="w-5 h-5" />}
+            title="실험실"
+            subtitle="글로벌 구글 리뷰 불만 개선 (번인 방지 · 도배 방지 · 가로 숨김)"
+            onClick={() => onNavigate('lab')}
           />
         </SettingCard>
 
@@ -572,6 +579,85 @@ export function SettingsPanels({
             rightIcon={<Maximize2 className="w-4 h-4" />}
             onChange={(maxWidthPct) => onUpdate({ maxWidthPct })}
           />
+        </SettingCard>
+      </div>
+    );
+  }
+
+  if (route === 'lab') {
+    return (
+      <div className="space-y-1">
+        <div className="rounded-2xl bg-[#1A1D21] border border-[#272B31] p-5 text-[13.5px] leading-relaxed text-[#B6BEC8]">
+          미국·한국·유럽 등 글로벌 Google Play·Reddit·삼성 커뮤니티 리뷰에서 기존 dynamicSpot의 아쉬운 점으로 반복 언급된 문제들을 직접 해결한 실험실 기능입니다.
+        </div>
+
+        <SectionLabel>화면 보호 · 방해 방지</SectionLabel>
+        <SettingCard>
+          <ToggleRow
+            title="AMOLED 번인 방지 (픽셀 시프트)"
+            subtitle="장시간 같은 픽셀에 알약이 고정되어 소자가 열화되지 않도록 ±1dp 미세 이동합니다."
+            checked={settings.labBurnInShift}
+            onChange={(labBurnInShift) => onUpdate({ labBurnInShift })}
+          />
+          <ToggleRow
+            title="유튜브 · 게임 가로 전체 화면 자동 숨김"
+            subtitle="가로 화면에서 팝업이 영상 컨트롤이나 게임 버튼을 가리는 문제를 막습니다."
+            checked={settings.labAutoHideLandscape}
+            onChange={(labAutoHideLandscape) => onUpdate({ labAutoHideLandscape })}
+          />
+          <ToggleRow
+            title="대기 중 상단 터치 통과"
+            subtitle="알림이 없을 때 펀치홀 영역을 터치해도 상태표시줄과 뒤로가기 버튼이 정상 작동합니다."
+            checked={settings.labPassThroughIdle}
+            onChange={(labPassThroughIdle) => onUpdate({ labPassThroughIdle })}
+          />
+        </SettingCard>
+
+        <SectionLabel>알림 피로도 · 배터리 최적화</SectionLabel>
+        <SettingCard>
+          <ToggleRow
+            title="저전력 절전 모드 (배터리 20% 이하)"
+            subtitle="배터리 부족 시 이퀄라이저 애니메이션 주기를 늦춰 백그라운드 소모를 줄입니다."
+            checked={settings.labEcoBatterySaver}
+            onChange={(labEcoBatterySaver) => onUpdate({ labEcoBatterySaver })}
+          />
+          <StepperSlider
+            id="lab-spam-cooldown"
+            label="단톡방 도배 방지 쿨다운"
+            subtitle="같은 앱 연속 알림 시 재확장하지 않고 조용히 내용만 갱신합니다."
+            value={settings.labSpamCooldownSec}
+            min={0}
+            max={15}
+            unit="초"
+            leftIcon={<Minimize2 className="w-4 h-4" />}
+            rightIcon={<Maximize2 className="w-4 h-4" />}
+            onChange={(labSpamCooldownSec) => onUpdate({ labSpamCooldownSec })}
+          />
+          <StepperSlider
+            id="lab-auto-collapse"
+            label="확장 팝업 자동 닫힘 타이머"
+            subtitle="0초로 두면 사용자가 직접 밀어서 접습니다."
+            value={settings.labAutoCollapseSec}
+            min={0}
+            max={10}
+            unit="초"
+            leftIcon={<Minimize2 className="w-4 h-4" />}
+            rightIcon={<Maximize2 className="w-4 h-4" />}
+            onChange={(labAutoCollapseSec) => onUpdate({ labAutoCollapseSec })}
+          />
+        </SettingCard>
+
+        <SectionLabel>보안 · 오프라인 신뢰성</SectionLabel>
+        <SettingCard>
+          <ToggleRow
+            title="강화 프라이버시 보호"
+            subtitle="OTP뿐 아니라 비밀번호 · 계좌 · 카드번호가 포함된 알림을 자동으로 가립니다."
+            checked={settings.labStrictPrivacy}
+            onChange={(labStrictPrivacy) => onUpdate({ labStrictPrivacy })}
+          />
+          <div className="px-5 py-4 text-[13px] leading-relaxed text-[#9AA3AE]">
+            Android APK는 <span className="font-mono text-[#D8DEE6]">INTERNET</span> 권한을 전혀 요청하지 않으며, <span className="font-mono text-[#D8DEE6]">canRetrieveWindowContent=false</span>로 화면 내용을 읽지 않습니다.
+          </div>
         </SettingCard>
       </div>
     );

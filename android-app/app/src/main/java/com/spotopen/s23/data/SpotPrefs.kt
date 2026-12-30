@@ -35,21 +35,19 @@ data class SpotConfig(
     val lockscreenWidthPct: Int = 58,
     val lockscreenHeightDp: Int = 54,
     val samsungNowBarCompat: Boolean = false,
+
+    // 실험실 (글로벌 리뷰 개선 기능)
+    val labBurnInShift: Boolean = true,
+    val labAutoHideLandscape: Boolean = true,
+    val labSpamCooldownSec: Int = 5,
+    val labPassThroughIdle: Boolean = true,
+    val labEcoBatterySaver: Boolean = true,
+    val labAutoCollapseSec: Int = 5,
+    val labStrictPrivacy: Boolean = true,
 )
 
 object SpotPrefs {
     private const val PREF_NAME = "spot_open_prefs"
-
-    val defaultEnabledPackages: Set<String> = setOf(
-        "com.kakao.talk",
-        "com.samsung.android.messaging",
-        "com.spotify.music",
-        "com.google.android.apps.youtube.music",
-        "com.sec.android.app.clockpackage",
-        "com.samsung.android.dialer",
-        "com.skt.tmap.ku",
-        "com.nhn.android.nmap"
-    )
 
     fun load(context: Context): SpotConfig {
         val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -79,6 +77,13 @@ object SpotPrefs {
             maxWidthPct = sp.getInt("max_width_pct", base.maxWidthPct),
             lockscreenAppsEnabled = sp.getBoolean("lockscreen_apps_enabled", base.lockscreenAppsEnabled),
             samsungNowBarCompat = sp.getBoolean("samsung_now_bar_compat", base.samsungNowBarCompat),
+            labBurnInShift = sp.getBoolean("lab_burn_in_shift", base.labBurnInShift),
+            labAutoHideLandscape = sp.getBoolean("lab_auto_hide_landscape", base.labAutoHideLandscape),
+            labSpamCooldownSec = sp.getInt("lab_spam_cooldown_sec", base.labSpamCooldownSec),
+            labPassThroughIdle = sp.getBoolean("lab_pass_through_idle", base.labPassThroughIdle),
+            labEcoBatterySaver = sp.getBoolean("lab_eco_battery_saver", base.labEcoBatterySaver),
+            labAutoCollapseSec = sp.getInt("lab_auto_collapse_sec", base.labAutoCollapseSec),
+            labStrictPrivacy = sp.getBoolean("lab_strict_privacy", base.labStrictPrivacy),
         )
     }
 

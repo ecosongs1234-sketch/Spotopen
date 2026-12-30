@@ -37,11 +37,13 @@ data class SpotPayload(
     val actions: List<SpotAction>,
     val accentColor: Int,
     val isClearable: Boolean,
+    val silentUpdate: Boolean = false,
 )
 
 class SpotNotificationListener : NotificationListenerService() {
 
     private val otpRegex = Regex("""\b\d{4,8}\b""")
+    private val lastAlertByPkg = mutableMapOf<String, Long>()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -87,18 +89,37 @@ class SpotNotificationListener : NotificationListenerService() {
             ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
         if (rawTitle.isBlank() && rawText.isBlank()) return
 
+        // 실험실: 단톡방/도배 알림 쿨다운 체크 (음악·타이머·통화 제외)
+        val now = System.currentTimeMillis()
+        val lastAt = lastAlertByPkg[sbn.packageName] ?: 0L
+        val isMutedByCooldown = !isMedia && !isTimer && !isCall &&
+            cfg.labSpamCooldownSec > 0 &&
+            (now - lastAt) < (cfg.labSpamCooldownSec * 1000L)
+        if (!isMutedByCooldown) {
+            lastAlertByPkg[sbn.packageName] = now
+        }
+
         val appName = runCatching {
             val info = packageManager.getApplicationInfo(sbn.packageName, 0)
             packageManager.getApplicationLabel(info).toString()
         }.getOrDefault(sbn.packageName.substringAfterLast('.'))
 
-        val sensitive = notification.visibility == Notification.VISIBILITY_SECRET ||
+        val baseSensitive = notification.visibility == Notification.VISIBILITY_SECRET ||
             rawText.contains("인증번호") ||
             rawText.contains("OTP", ignoreCase = true) ||
             (rawText.contains("인증") && otpRegex.containsMatchIn(rawText))
+        val strictSensitive = cfg.labStrictPrivacy && (
+            rawText.contains("비밀번호") ||
+                rawText.contains("계좌") ||
+                rawText.contains("카드번호") ||
+                rawText.contains("password", ignoreCase = true) ||
+                rawText.contains("verification", ignoreCase = true)
+            )
+        val sensitive = baseSensitive || strictSensitive
 
-        val displayTitle = if (cfg.hideSensitiveContent && sensitive) appName else rawTitle
-        val displayText = if (cfg.hideSensitiveContent && sensitive) "민감한 콘텐츠 숨김" else rawText
+        val shouldHide = (cfg.hideSensitiveContent || cfg.labStrictPrivacy) && sensitive
+        val displayTitle = if (shouldHide) appName else rawTitle
+        val displayText = if (shouldHide) "민감한 콘텐츠 보호됨" else rawText
 
         val appIconBitmap = runCatching {
             drawableToBitmap(packageManager.getApplicationIcon(sbn.packageName), 96)
@@ -143,6 +164,7 @@ class SpotNotificationListener : NotificationListenerService() {
                 actions = actions,
                 accentColor = accent,
                 isClearable = sbn.isClearable,
+                silentUpdate = isMutedByCooldown,
             )
         )
     }

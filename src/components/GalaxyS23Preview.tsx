@@ -80,6 +80,7 @@ export function GalaxyS23Preview({
   const showPopup =
     settings.enabled &&
     (previewMode !== 'lockscreen' || settings.showOnLockscreen) &&
+    !(previewMode === 'landscape' && settings.labAutoHideLandscape) &&
     (activeNotification !== null || settings.alwaysShowCutout);
 
   const dims = computeIslandDimensions(settings, expanded && !!activeNotification, !!activeNotification);
@@ -418,10 +419,12 @@ export function GalaxyS23Preview({
                 <div className="mt-2 text-xs text-[#9AA3AE]">12월 29일 화요일</div>
               </div>
             ) : previewMode === 'landscape' ? (
-              <div className="text-xs text-[#9AA3AE]">
-                {settings.landscapeAtCamera
-                  ? '가로 모드에서 전면 카메라 위치에 팝업이 고정됩니다.'
-                  : '가로 모드 카메라 자동 정렬이 꺼져 있습니다.'}
+              <div className="text-xs leading-relaxed text-[#9AA3AE] px-4">
+                {settings.labAutoHideLandscape
+                  ? '실험실: 가로 전체 화면(유튜브·게임)에서는 팝업이 자동 숨김됩니다.'
+                  : settings.landscapeAtCamera
+                    ? '가로 모드에서 전면 카메라 위치에 팝업이 고정됩니다.'
+                    : '가로 모드 카메라 자동 정렬이 꺼져 있습니다.'}
               </div>
             ) : (
               <div className="w-full space-y-5">

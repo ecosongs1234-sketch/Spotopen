@@ -1,0 +1,29 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Pure flat black dynamic island pill centered in adaptive safe zone -->
+    <path
+        android:fillColor="#000000"
+        android:strokeColor="#333C48"
+        android:strokeWidth="2"
+        android:pathData="M36,41h36a13,13 0 0,1 13,13v0a13,13 0 0,1 -13,13h-36a13,13 0 0,1 -13,-13v0a13,13 0 0,1 13,-13z" />
+    <!-- Left sky-blue notification circle -->
+    <path
+        android:fillColor="#5B9FD3"
+        android:pathData="M36.5,47.5a6.5,6.5 0 1,0 0,13a6.5,6.5 0 1,0 0,-13z" />
+    <!-- Center camera punch-hole ring -->
+    <path
+        android:fillColor="#1C2128"
+        android:strokeColor="#3A424E"
+        android:strokeWidth="1.5"
+        android:pathData="M54,49.5a4.5,4.5 0 1,0 0,9a4.5,4.5 0 1,0 0,-9z" />
+    <!-- Right flat equalizer bars -->
+    <path
+        android:fillColor="#5B9FD3"
+        android:pathData="M67.5,49h3a1.5,1.5 0 0,1 1.5,1.5v7a1.5,1.5 0 0,1 -1.5,1.5h-3a1.5,1.5 0 0,1 -1.5,-1.5v-7a1.5,1.5 0 0,1 1.5,-1.5z" />
+    <path
+        android:fillColor="#8CC0E8"
+        android:pathData="M74.5,51.5h3a1.5,1.5 0 0,1 1.5,1.5v2a1.5,1.5 0 0,1 -1.5,1.5h-3a1.5,1.5 0 0,1 -1.5,-1.5v-2a1.5,1.5 0 0,1 1.5,-1.5z" />
+</vector>

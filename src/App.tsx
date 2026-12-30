@@ -13,6 +13,7 @@ import { loadSettings, saveSettings } from './utils/storage';
 import { GalaxyS23Preview } from './components/GalaxyS23Preview';
 import { SettingsPanels } from './components/SettingsPanels';
 import { ApkExportPanel } from './components/ApkExportPanel';
+import { SpotLogo } from './components/SpotLogo';
 
 const ROUTE_TITLES: Record<SettingsRoute, string> = {
   home: 'SpotOpen',
@@ -21,6 +22,7 @@ const ROUTE_TITLES: Record<SettingsRoute, string> = {
   appearance: '표시 방식',
   position: '팝업 크기',
   lockscreen: 'Lockscreen Apps',
+  lab: '실험실',
   export: 'APK 빌드 및 소스',
 };
 
@@ -31,6 +33,7 @@ const VALID_ROUTES: SettingsRoute[] = [
   'appearance',
   'position',
   'lockscreen',
+  'lab',
   'export',
 ];
 
@@ -147,9 +150,9 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#111316] text-[#F2F4F7] flex flex-col">
       {/* Flat solid top bar — 3-zone contract, zero gradients */}
-      <header className="sticky top-0 z-30 h-14 bg-[#193A52] border-b border-[#254E6B] px-4 lg:px-8 flex items-center justify-between gap-6">
+      <header className="sticky top-0 z-30 h-16 bg-[#193A52] border-b border-[#254E6B] px-5 lg:px-10 flex items-center justify-between gap-6">
         <div className="flex items-center gap-3 min-w-0">
-          {route !== 'home' && (
+          {route !== 'home' ? (
             <button
               type="button"
               onClick={() => handleNavigate('home')}
@@ -158,19 +161,21 @@ export default function App() {
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
+          ) : (
+            <SpotLogo size={30} />
           )}
           <h1 className="text-[19px] font-semibold tracking-tight text-[#F2F4F7] whitespace-nowrap truncate">
             {ROUTE_TITLES[route]}
           </h1>
         </div>
 
-        <nav className="hidden md:flex items-center gap-5 text-[13px] font-medium text-[#CFE3F3]">
+        <nav className="hidden md:flex items-center gap-6 text-[13.5px] font-medium text-[#CFE3F3]">
           {(
             [
               { id: 'home', label: '설정' },
-              { id: 'appearance', label: '표시 방식' },
               { id: 'position', label: '위치 · 크기' },
               { id: 'lockscreen', label: '잠금 화면' },
+              { id: 'lab', label: '실험실' },
               { id: 'export', label: 'APK 빌드' },
             ] as const
           ).map((link) => (
@@ -193,18 +198,18 @@ export default function App() {
           type="button"
           onClick={handlePlaySample}
           aria-label="알림 테스트 실행"
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#5B9FD3] hover:bg-[#72B0DE] text-[#0B1520] text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#5B9FD3] hover:bg-[#72B0DE] text-[#0B1520] text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
         >
           <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
           테스트
         </button>
       </header>
 
-      {/* Main desktop 2-column workspace (mobile stacks cleanly) */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 lg:px-8 py-5 lg:py-6">
-        <div className="grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)] gap-8 items-start">
+      {/* Main desktop 2-column workspace (generous breathing room) */}
+      <main className="flex-1 w-full max-w-6xl mx-auto px-5 lg:px-10 py-7 lg:py-10">
+        <div className="grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)] gap-10 lg:gap-12 items-start">
           {/* Left column: Sticky Galaxy S23+ interactive preview */}
-          <div className="lg:sticky lg:top-[76px] flex justify-center">
+          <div className="lg:sticky lg:top-[92px] flex justify-center">
             <GalaxyS23Preview
               settings={settings}
               activeNotification={activeNotification}

@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react';
 
 export function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <h2 className="px-1 pt-5 pb-2 text-xs font-semibold tracking-wide text-[#5B9FD3]">
+    <h2 className="px-1 pt-7 pb-3 text-[13px] font-semibold tracking-wide text-[#5B9FD3]">
       {children}
     </h2>
   );
@@ -11,7 +11,7 @@ export function SectionLabel({ children }: { children: ReactNode }) {
 
 export function SettingCard({ children }: { children: ReactNode }) {
   return (
-    <div className="rounded-xl bg-[#1A1D21] border border-[#272B31] divide-y divide-[#252A30] overflow-hidden">
+    <div className="rounded-2xl bg-[#1A1D21] border border-[#272B31] divide-y divide-[#252A30] overflow-hidden">
       {children}
     </div>
   );
@@ -58,13 +58,13 @@ interface ToggleRowProps {
 
 export function ToggleRow({ title, subtitle, icon, checked, onChange }: ToggleRowProps) {
   return (
-    <div className="flex items-center justify-between gap-4 px-4 py-3.5 min-h-[60px]">
-      <div className="flex items-center gap-3.5 min-w-0">
+    <div className="flex items-center justify-between gap-5 px-5 py-4 min-h-[68px]">
+      <div className="flex items-center gap-4 min-w-0">
         {icon && <span className="shrink-0 text-[#5B9FD3]">{icon}</span>}
         <div className="min-w-0">
           <div className="text-[15px] font-medium text-[#F2F4F7] leading-snug">{title}</div>
           {subtitle && (
-            <div className="mt-0.5 text-[13px] text-[#9AA3AE] leading-snug">{subtitle}</div>
+            <div className="mt-1 text-[13px] text-[#9AA3AE] leading-relaxed">{subtitle}</div>
           )}
         </div>
       </div>
@@ -86,14 +86,14 @@ export function NavRow({ title, subtitle, icon, trailing, onClick }: NavRowProps
     <button
       type="button"
       onClick={onClick}
-      className="w-full flex items-center justify-between gap-4 px-4 py-3.5 min-h-[62px] text-left hover:bg-[#21252B] active:bg-[#252A31] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#5B9FD3] cursor-pointer"
+      className="w-full flex items-center justify-between gap-5 px-5 py-4 min-h-[70px] text-left hover:bg-[#21252B] active:bg-[#252A31] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#5B9FD3] cursor-pointer"
     >
-      <div className="flex items-center gap-3.5 min-w-0">
+      <div className="flex items-center gap-4 min-w-0">
         {icon && <span className="shrink-0 text-[#5B9FD3]">{icon}</span>}
         <div className="min-w-0">
           <div className="text-[15px] font-medium text-[#F2F4F7] leading-snug">{title}</div>
           {subtitle && (
-            <div className="mt-0.5 text-[13px] text-[#9AA3AE] leading-snug">{subtitle}</div>
+            <div className="mt-1 text-[13px] text-[#9AA3AE] leading-relaxed">{subtitle}</div>
           )}
         </div>
       </div>
@@ -119,11 +119,11 @@ export function RadioRow({ title, subtitle, selected, onSelect }: RadioRowProps)
       role="radio"
       aria-checked={selected}
       onClick={onSelect}
-      className="w-full flex items-center justify-between gap-4 px-4 py-3.5 min-h-[56px] text-left hover:bg-[#21252B] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#5B9FD3] cursor-pointer"
+      className="w-full flex items-center justify-between gap-5 px-5 py-4 min-h-[62px] text-left hover:bg-[#21252B] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#5B9FD3] cursor-pointer"
     >
       <div className="min-w-0">
         <div className="text-[15px] font-medium text-[#F2F4F7]">{title}</div>
-        {subtitle && <div className="mt-0.5 text-[13px] text-[#9AA3AE]">{subtitle}</div>}
+        {subtitle && <div className="mt-1 text-[13px] text-[#9AA3AE] leading-relaxed">{subtitle}</div>}
       </div>
       <span
         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
@@ -167,13 +167,13 @@ export function StepperSlider({
   const increment = () => onChange(Math.min(max, value + step));
 
   return (
-    <div className="px-4 py-3.5">
-      <div className="flex items-baseline justify-between gap-2 mb-3">
+    <div className="px-5 py-4">
+      <div className="flex items-baseline justify-between gap-2 mb-3.5">
         <div>
-          <label htmlFor={id} className="text-[14px] font-medium text-[#F2F4F7]">
+          <label htmlFor={id} className="text-[14.5px] font-medium text-[#F2F4F7]">
             {label}
           </label>
-          {subtitle && <div className="text-[12px] text-[#9AA3AE] mt-0.5">{subtitle}</div>}
+          {subtitle && <div className="text-[12.5px] text-[#9AA3AE] mt-1 leading-relaxed">{subtitle}</div>}
         </div>
         <span className="font-mono text-[13px] font-medium text-[#F2F4F7] tabular-nums shrink-0">
           {value} {unit}
