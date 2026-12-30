@@ -1309,7 +1309,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
             runCatching { windowManager?.updateViewLayout(wrapper, params) }
         }
 
-        if (expanded && !replyOpen && cfg.labAutoCollapseSec > 0 && !item.isFlashlight && item.chronometerStartMs <= 0L) {
+        if (expanded && !replyOpen && cfg.labAutoCollapseSec > 0 && item != null && !item.isFlashlight && item.chronometerStartMs <= 0L) {
             scheduleAutoCollapse(cfg.labAutoCollapseSec * 1000L)
         }
 
