@@ -81,6 +81,9 @@ data class SpotConfig(
 
     // PIP 비디오·음악 재생 중 오디오 이퀄라이저 노치 고정
     val pinActiveAudioEq: Boolean = true,
+
+    // 첫 실행 안내/조작법 가이드 완료 여부
+    val onboardingCompleted: Boolean = false,
 )
 
 object SpotPrefs {
@@ -152,6 +155,7 @@ object SpotPrefs {
             showProgressSummary = sp.getBoolean("show_progress_summary", base.showProgressSummary),
             appAccentColors = accentMap,
             pinActiveAudioEq = sp.getBoolean("pin_active_audio_eq", base.pinActiveAudioEq),
+            onboardingCompleted = sp.getBoolean("onboarding_completed", base.onboardingCompleted),
         )
     }
 
@@ -314,6 +318,7 @@ object SpotPrefs {
             put("lockscreen_mode", cfg.lockscreenMode)
             put("show_progress_summary", cfg.showProgressSummary)
             put("pin_active_audio_eq", cfg.pinActiveAudioEq)
+            put("onboarding_completed", cfg.onboardingCompleted)
             put(KEY_ACCENT_MAP, accentObj)
             put(KEY_EXCLUDED, excludedArr)
         }.toString(2)
@@ -336,7 +341,7 @@ object SpotPrefs {
                 "show_live_hotspot", "overall_battery_saver", "follow_system_power_save",
                 "haptic_enabled", "schedule_enabled", "schedule_auto_saver",
                 "schedule_priority_only", "vip_auto_expand", "show_progress_summary",
-                "pin_active_audio_eq",
+                "pin_active_audio_eq", "onboarding_completed",
             )
             boolKeys.forEach { k ->
                 if (obj.has(k)) editor.putBoolean(k, obj.optBoolean(k))

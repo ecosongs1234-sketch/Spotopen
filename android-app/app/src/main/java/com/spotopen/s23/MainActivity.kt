@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextUtils
@@ -23,6 +24,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -31,6 +33,7 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
@@ -87,6 +90,15 @@ class MainActivity : AppCompatActivity() {
         val kind: NavKind,
     )
 
+    private data class SetupStatus(
+        val notifGranted: Boolean,
+        val accessGranted: Boolean,
+        val batteryUnrestricted: Boolean,
+    ) {
+        val hasMissingRequired: Boolean get() = !notifGranted || !accessGranted
+        val hasAnyMissing: Boolean get() = !notifGranted || !accessGranted || !batteryUnrestricted
+    }
+
     private var currentTab = "settings" // "settings" | "lab" | "apps" | "info"
     private lateinit var scrollView: ScrollView
     private lateinit var contentContainer: LinearLayout
@@ -95,6 +107,26 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tabLab: BottomTabViews
     private lateinit var tabApps: BottomTabViews
     private lateinit var tabInfo: BottomTabViews
+
+    private lateinit var guideOverlay: FrameLayout
+    private lateinit var guideStepLabel: TextView
+    private lateinit var guideProgressBars: List<View>
+    private lateinit var guideScrollView: ScrollView
+    private lateinit var guideBodyContainer: LinearLayout
+    private lateinit var guideBackBtn: TextView
+    private lateinit var guideNextBtn: TextView
+    private var guideStep = 0
+
+    private val guideBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (guideStep > 0) {
+                guideStep -= 1
+                renderGuideStep()
+            } else {
+                finishGuide()
+            }
+        }
+    }
 
     private var cachedApps: List<AppEntry>? = null
     private var appSearchQuery: String = ""
@@ -148,9 +180,17 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = false
         }
 
-        val root = LinearLayout(this).apply {
+        val rootFrame = FrameLayout(this).apply {
+            setBackgroundColor(bgBlack)
+        }
+
+        val mainLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgBlack)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
         }
 
         // ---- 상단 헤더 ----
@@ -176,7 +216,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         headerBadge = TextView(this).apply {
-            text = "권한 설정"
+            text = "미설정 항목"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(statusWarn)
@@ -184,7 +224,7 @@ class MainActivity : AppCompatActivity() {
             background = tonalShape("#291618", 6)
             visibility = View.GONE
             setOnClickListener {
-                currentTab = "info"
+                currentTab = "settings"
                 renderTabs(scrollTop = true)
             }
         }
@@ -192,7 +232,7 @@ class MainActivity : AppCompatActivity() {
         header.addView(logo)
         header.addView(titleText)
         header.addView(headerBadge)
-        root.addView(header)
+        mainLayout.addView(header)
 
         // ---- 스크롤 본문 ----
         contentContainer = LinearLayout(this).apply {
@@ -210,10 +250,10 @@ class MainActivity : AppCompatActivity() {
             )
             addView(contentContainer)
         }
-        root.addView(scrollView)
+        mainLayout.addView(scrollView)
 
         // ---- 하단 네비게이션 바 ----
-        root.addView(View(this).apply {
+        mainLayout.addView(View(this).apply {
             setBackgroundColor(navDividerColor)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
         })
@@ -245,9 +285,14 @@ class MainActivity : AppCompatActivity() {
         bottomBar.addView(tabLab.container)
         bottomBar.addView(tabApps.container)
         bottomBar.addView(tabInfo.container)
-        root.addView(bottomBar)
+        mainLayout.addView(bottomBar)
 
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
+        rootFrame.addView(mainLayout)
+
+        guideOverlay = buildGuideOverlay()
+        rootFrame.addView(guideOverlay)
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, windowInsets ->
             val bars = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
             )
@@ -264,23 +309,39 @@ class MainActivity : AppCompatActivity() {
                 dp(8) + bars.right,
                 bars.bottom + dp(10),
             )
+            guideOverlay.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             windowInsets
         }
 
-        setContentView(root)
-        ViewCompat.requestApplyInsets(root)
+        onBackPressedDispatcher.addCallback(this, guideBackCallback)
+        setContentView(rootFrame)
+        ViewCompat.requestApplyInsets(rootFrame)
         renderTabs(scrollTop = true)
+
+        if (!SpotPrefs.load(this).onboardingCompleted) {
+            showGuide(0)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         renderTabs(scrollTop = false)
+        if (::guideOverlay.isInitialized && guideOverlay.visibility == View.VISIBLE && guideStep == 2) {
+            renderGuideStep(scrollTop = false)
+        }
+    }
+
+    private fun readSetupStatus(): SetupStatus {
+        val notif = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+        val access = DynamicIslandOverlayService.instance != null
+        val pm = getSystemService(POWER_SERVICE) as? PowerManager
+        val battery = pm?.isIgnoringBatteryOptimizations(packageName) == true
+        return SetupStatus(notif, access, battery)
     }
 
     private fun renderTabs(scrollTop: Boolean = false) {
-        val notifGranted = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
-        val accessGranted = DynamicIslandOverlayService.instance != null
-        headerBadge.visibility = if (notifGranted && accessGranted) View.GONE else View.VISIBLE
+        val setup = readSetupStatus()
+        headerBadge.visibility = if (setup.hasMissingRequired) View.VISIBLE else View.GONE
 
         styleBottomTab(tabSettings, currentTab == "settings")
         styleBottomTab(tabLab, currentTab == "lab")
@@ -330,6 +391,51 @@ class MainActivity : AppCompatActivity() {
         masterBlock.addView(masterLabel)
         masterBlock.addView(masterSwitch)
         contentContainer.addView(masterBlock)
+
+        // 미설정 항목 안내
+        val setup = readSetupStatus()
+        if (setup.hasAnyMissing) {
+            addSectionTitle(if (setup.hasMissingRequired) "아직 설정이 필요해요" else "권장 설정")
+            val setupBlock = createFocusBlock(if (setup.hasMissingRequired) "#1E1617" else surfaceBlockHex)
+            var addedRows = 0
+            if (!setup.notifGranted) {
+                addMissingSetupRow(
+                    setupBlock,
+                    "알림 접근 권한",
+                    "모든 앱 알림과 음악 정보를 받으려면 허용이 필요합니다",
+                    isRequired = true,
+                ) {
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                }
+                addedRows++
+            }
+            if (!setup.accessGranted) {
+                if (addedRows > 0) addDivider(setupBlock)
+                addMissingSetupRow(
+                    setupBlock,
+                    "접근성 오버레이",
+                    "설치된 앱에서 SpotOpen을 켜야 펀치홀 위에 팝업이 뜹니다",
+                    isRequired = true,
+                ) {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+                addedRows++
+            }
+            if (!setup.batteryUnrestricted) {
+                if (addedRows > 0) addDivider(setupBlock)
+                addMissingSetupRow(
+                    setupBlock,
+                    "배터리 제한 없음",
+                    "백그라운드에서 끊기지 않도록 배터리 사용량을 제한 없음으로 설정하세요",
+                    isRequired = false,
+                ) {
+                    runCatching {
+                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    }
+                }
+            }
+            contentContainer.addView(setupBlock)
+        }
 
         // 미리보기 (단색 사각 버튼 가로 스크롤)
         addSectionTitle("미리보기")
@@ -1013,14 +1119,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderInfoTab() {
-        val notifGranted = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
-        val accessGranted = DynamicIslandOverlayService.instance != null
+        val setup = readSetupStatus()
 
         addSectionTitle("권한 상태")
         val statusBlock = createFocusBlock()
-        addStatusRow(statusBlock, "알림 접근", if (notifGranted) "허용됨" else "필요", notifGranted)
+        addStatusRow(statusBlock, "알림 접근", if (setup.notifGranted) "허용됨" else "미설정", setup.notifGranted)
         addDivider(statusBlock)
-        addStatusRow(statusBlock, "접근성 오버레이", if (accessGranted) "실행 중" else "꺼짐", accessGranted)
+        addStatusRow(statusBlock, "접근성 오버레이", if (setup.accessGranted) "실행 중" else "미설정", setup.accessGranted)
+        addDivider(statusBlock)
+        addStatusRow(
+            statusBlock,
+            "배터리 제한 없음",
+            if (setup.batteryUnrestricted) "해제됨" else "제한 중",
+            setup.batteryUnrestricted,
+        )
         contentContainer.addView(statusBlock)
 
         addSectionTitle("권한 및 배터리")
@@ -1055,14 +1167,18 @@ class MainActivity : AppCompatActivity() {
         }
         contentContainer.addView(backupBlock)
 
-        addSectionTitle("기타 안내")
+        addSectionTitle("안내 및 가이드")
         val noteBlock = createFocusBlock()
+        addActionRow(noteBlock, "사용 가이드 다시 보기", "앱 소개 및 기본 조작법 확인") {
+            showGuide(0)
+        }
+        addDivider(noteBlock)
         noteBlock.addView(TextView(this).apply {
             text = "상단 빠른 설정창 편집(+)에서 SpotOpen, Spot 절약 타일을 추가해 바로 제어할 수 있습니다."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setLineSpacing(dp(4).toFloat(), 1f)
             setTextColor(textSecondary)
-            setPadding(dp(20), dp(16), dp(20), dp(12))
+            setPadding(dp(18), dp(14), dp(18), dp(12))
         })
         addDivider(noteBlock)
         noteBlock.addView(TextView(this).apply {
@@ -1070,7 +1186,7 @@ class MainActivity : AppCompatActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setLineSpacing(dp(4).toFloat(), 1f)
             setTextColor(textSecondary)
-            setPadding(dp(20), dp(12), dp(20), dp(16))
+            setPadding(dp(18), dp(12), dp(18), dp(16))
         })
         contentContainer.addView(noteBlock)
     }
@@ -1115,15 +1231,73 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun createFocusBlock(): LinearLayout {
+    private fun createFocusBlock(fillHex: String = surfaceBlockHex): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = tonalShape(surfaceBlockHex, 12)
+            background = tonalShape(fillHex, 12)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
         }
+    }
+
+    private fun addMissingSetupRow(
+        parent: LinearLayout,
+        title: String,
+        subtitle: String,
+        isRequired: Boolean,
+        onClick: () -> Unit,
+    ) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(14), dp(16), dp(14))
+            setOnClickListener { onClick() }
+        }
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(12)
+            }
+        }
+        textCol.addView(TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textPrimary)
+        })
+        textCol.addView(TextView(this).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT
+            setTextColor(textSecondary)
+            setPadding(0, dp(2), 0, 0)
+        })
+        val badge = TextView(this).apply {
+            text = if (isRequired) "필수" else "권장"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(if (isRequired) statusWarn else activeChipText)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = tonalShape(if (isRequired) "#2D1719" else activeChipBgHex, 4)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginEnd = dp(8)
+            }
+        }
+        val chevron = TextView(this).apply {
+            text = "›"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            typeface = Typeface.DEFAULT
+            setTextColor(textTertiary)
+        }
+        row.addView(textCol)
+        row.addView(badge)
+        row.addView(chevron)
+        parent.addView(row)
     }
 
     private fun addDivider(parent: LinearLayout) {
@@ -1361,6 +1535,379 @@ class MainActivity : AppCompatActivity() {
         parent.addView(box)
     }
 
+    private fun buildGuideOverlay(): FrameLayout {
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(bgBlack)
+            isClickable = true
+            isFocusable = true
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+        }
+
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+        }
+
+        // 상단 바: 단계 표시 + 건너뛰기
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(14), dp(16), dp(10))
+        }
+        guideStepLabel = TextView(this).apply {
+            text = "1 / 3"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textSecondary)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginEnd = dp(12)
+            }
+        }
+        val barRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        guideProgressBars = (0 until 3).map { idx ->
+            View(this).apply {
+                setBackgroundColor(Color.parseColor("#26262B"))
+                layoutParams = LinearLayout.LayoutParams(dp(26), dp(3)).apply {
+                    if (idx > 0) marginStart = dp(6)
+                }
+            }.also { barRow.addView(it) }
+        }
+        val skipBtn = TextView(this).apply {
+            text = "건너뛰기"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT
+            setTextColor(textSecondary)
+            setPadding(dp(12), dp(8), dp(8), dp(8))
+            setOnClickListener { finishGuide() }
+        }
+        topBar.addView(guideStepLabel)
+        topBar.addView(barRow)
+        topBar.addView(skipBtn)
+        col.addView(topBar)
+
+        // 가운데 스크롤 본문
+        guideBodyContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(24))
+        }
+        guideScrollView = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            )
+            addView(guideBodyContainer)
+        }
+        col.addView(guideScrollView)
+
+        // 하단 버튼 바
+        col.addView(View(this).apply {
+            setBackgroundColor(navDividerColor)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        })
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(navBarBg)
+            setPadding(dp(18), dp(12), dp(18), dp(14))
+        }
+        guideBackBtn = TextView(this).apply {
+            text = "이전"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT
+            setTextColor(textPrimary)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = tonalShape(surfaceNestedHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(10)
+            }
+            setOnClickListener {
+                if (guideStep > 0) {
+                    guideStep -= 1
+                    renderGuideStep()
+                }
+            }
+        }
+        guideNextBtn = TextView(this).apply {
+            text = "다음"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = tonalShape(accentBlueHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f)
+            setOnClickListener {
+                if (guideStep < 2) {
+                    guideStep += 1
+                    renderGuideStep()
+                } else {
+                    finishGuide()
+                }
+            }
+        }
+        footer.addView(guideBackBtn)
+        footer.addView(guideNextBtn)
+        col.addView(footer)
+
+        overlay.addView(col)
+        return overlay
+    }
+
+    private fun showGuide(startStep: Int = 0) {
+        guideStep = startStep.coerceIn(0, 2)
+        guideBackCallback.isEnabled = true
+        guideOverlay.visibility = View.VISIBLE
+        renderGuideStep(scrollTop = true)
+    }
+
+    private fun finishGuide() {
+        SpotPrefs.saveBoolean(this, "onboarding_completed", true)
+        guideBackCallback.isEnabled = false
+        guideOverlay.visibility = View.GONE
+        renderTabs(scrollTop = true)
+    }
+
+    private fun renderGuideStep(scrollTop: Boolean = true) {
+        guideStepLabel.text = "${guideStep + 1} / 3"
+        guideProgressBars.forEachIndexed { idx, bar ->
+            bar.setBackgroundColor(if (idx <= guideStep) accentBlue else Color.parseColor("#26262B"))
+        }
+        guideBackBtn.visibility = if (guideStep == 0) View.GONE else View.VISIBLE
+        guideNextBtn.text = if (guideStep < 2) "다음" else "시작하기"
+
+        guideBodyContainer.removeAllViews()
+        when (guideStep) {
+            0 -> {
+                guideBodyContainer.addView(GuideHeroView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        dp(116),
+                    ).apply {
+                        bottomMargin = dp(18)
+                    }
+                })
+                addGuideHeadline(
+                    "카메라 펀치홀 주변의 작은 알림 창",
+                    "SpotOpen은 갤럭시 상단 카메라 홀 주변에 메시지, 음악 재생, 통화, 타이머, 배달 진행 상황을 띄워주는 알림 앱입니다.",
+                )
+                val infoBlock = createFocusBlock()
+                addGuideRow(infoBlock, "작은 캡슐 상태", "알림이 도착하면 상단 카메라 주변에 아이콘과 상태만 짧게 표시합니다.")
+                addDivider(infoBlock)
+                addGuideRow(infoBlock, "확장 카드 상태", "캡슐을 누르면 전체 내용 확인, 빠른 답장, 음악 컨트롤을 바로 쓸 수 있습니다.")
+                addDivider(infoBlock)
+                addGuideRow(infoBlock, "오프라인 안전 동작", "네트워크 권한이 없어 모든 알림 기록은 기기 안에서만 처리됩니다.")
+                guideBodyContainer.addView(infoBlock)
+            }
+            1 -> {
+                addGuideHeadline(
+                    "기본 조작법",
+                    "상단 캡슐이나 펼쳐진 카드에서 아래 제스처를 사용할 수 있습니다.",
+                )
+                val gestureBlock = createFocusBlock()
+                addGuideRow(gestureBlock, "가볍게 탭", "작은 상태에서는 카드를 펼치고, 펼쳐진 상태에서는 해당 앱을 엽니다.")
+                addDivider(gestureBlock)
+                addGuideRow(gestureBlock, "좌우로 밀기", "닫기, 접기, 앱 열기, 1시간 숨김 중 설정에서 고른 동작을 실행합니다.")
+                addDivider(gestureBlock)
+                addGuideRow(gestureBlock, "위로 쓸어 올리기", "펼쳐진 알림 카드를 다시 작은 캡슐 상태로 접습니다.")
+                addDivider(gestureBlock)
+                addGuideRow(gestureBlock, "길게 누르기", "작은 상태에서 길게 누르면 빠른 실행 동작이 작동합니다.")
+                addDivider(gestureBlock)
+                addGuideRow(gestureBlock, "빈 노치 숏컷", "알림이 없을 때도 더블탭·길게 누르기로 손전등·진동 전환·카메라를 켭니다.")
+                guideBodyContainer.addView(gestureBlock)
+            }
+            else -> {
+                val setup = readSetupStatus()
+                addGuideHeadline(
+                    "사용 전 권한 설정",
+                    "아래 필수 권한을 켜면 바로 작동합니다. 지금 건너뛰고 나중에 설정 탭에서 마칠 수도 있습니다.",
+                )
+                val setupBlock = createFocusBlock()
+                if (setup.notifGranted) {
+                    addStatusRow(setupBlock, "1. 알림 접근 권한 (필수)", "허용됨", true)
+                } else {
+                    addMissingSetupRow(
+                        setupBlock,
+                        "1. 알림 접근 권한",
+                        "모든 앱 알림과 음악 정보를 받으려면 허용하세요",
+                        isRequired = true,
+                    ) {
+                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    }
+                }
+                addDivider(setupBlock)
+                if (setup.accessGranted) {
+                    addStatusRow(setupBlock, "2. 접근성 오버레이 (필수)", "실행 중", true)
+                } else {
+                    addMissingSetupRow(
+                        setupBlock,
+                        "2. 접근성 오버레이",
+                        "설치된 앱 > SpotOpen을 켜야 화면 상단에 표시됩니다",
+                        isRequired = true,
+                    ) {
+                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }
+                }
+                addDivider(setupBlock)
+                if (setup.batteryUnrestricted) {
+                    addStatusRow(setupBlock, "3. 배터리 제한 없음 (권장)", "해제됨", true)
+                } else {
+                    addMissingSetupRow(
+                        setupBlock,
+                        "3. 배터리 제한 없음",
+                        "백그라운드 종료를 막으려면 제한 없음으로 설정하세요",
+                        isRequired = false,
+                    ) {
+                        runCatching {
+                            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        }
+                    }
+                }
+                guideBodyContainer.addView(setupBlock)
+            }
+        }
+        if (scrollTop) {
+            guideScrollView.post { guideScrollView.scrollTo(0, 0) }
+        }
+    }
+
+    private fun addGuideHeadline(title: String, body: String) {
+        guideBodyContainer.addView(TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textPrimary)
+            setPadding(dp(2), dp(6), dp(2), dp(8))
+        })
+        guideBodyContainer.addView(TextView(this).apply {
+            text = body
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setTextColor(textSecondary)
+            setPadding(dp(2), 0, dp(2), dp(18))
+        })
+    }
+
+    private fun addGuideRow(parent: LinearLayout, title: String, desc: String) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+        }
+        box.addView(TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textPrimary)
+        })
+        box.addView(TextView(this).apply {
+            text = desc
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setTextColor(textSecondary)
+            setPadding(0, dp(3), 0, 0)
+        })
+        parent.addView(box)
+    }
+
+    /** 온보딩 첫 화면용 펀치홀 + SpotOpen 모식도 뷰 */
+    private inner class GuideHeroView(context: android.content.Context) : View(context) {
+        private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#131317")
+            style = Paint.Style.FILL
+        }
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#2A2A32")
+            style = Paint.Style.STROKE
+        }
+        private val islandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#000000")
+            style = Paint.Style.FILL
+        }
+        private val bluePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentBlue
+            style = Paint.Style.FILL
+        }
+        private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#34C759")
+            style = Paint.Style.FILL
+        }
+        private val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#3A3A44")
+            style = Paint.Style.FILL
+        }
+        private val rect = RectF()
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            strokePaint.strokeWidth = dp(1).toFloat()
+
+            // 폰 상단 영역 박스
+            rect.set(0f, 0f, w, h)
+            canvas.drawRoundRect(rect, dp(12).toFloat(), dp(12).toFloat(), framePaint)
+            canvas.drawRoundRect(rect, dp(12).toFloat(), dp(12).toFloat(), strokePaint)
+
+            // 작은 상태바 알약 (펀치홀 감싼 형태)
+            val pillW = minOf(w * 0.44f, dp(156).toFloat())
+            val pillH = dp(28).toFloat()
+            val pillL = (w - pillW) / 2f
+            val pillT = dp(14).toFloat()
+            rect.set(pillL, pillT, pillL + pillW, pillT + pillH)
+            canvas.drawRoundRect(rect, pillH / 2f, pillH / 2f, islandPaint)
+            canvas.drawRoundRect(rect, pillH / 2f, pillH / 2f, strokePaint)
+
+            // 좌측 앱 점 + 가운데 카메라 홀 + 우측 이퀄라이저 막대
+            canvas.drawCircle(pillL + dp(14), pillT + pillH / 2f, dp(5).toFloat(), bluePaint)
+            canvas.drawCircle(w / 2f, pillT + pillH / 2f, dpF(4.5f), dimPaint)
+            val eqBaseX = pillL + pillW - dp(22)
+            val eqMidY = pillT + pillH / 2f
+            val heights = floatArrayOf(dp(6).toFloat(), dp(12).toFloat(), dp(8).toFloat())
+            heights.forEachIndexed { idx, bh ->
+                val x = eqBaseX + idx * dpF(4.5f)
+                rect.set(x, eqMidY - bh / 2f, x + dpF(2.5f), eqMidY + bh / 2f)
+                canvas.drawRoundRect(rect, dp(1).toFloat(), dp(1).toFloat(), barPaint)
+            }
+
+            // 아래쪽 확장 카드 모형
+            val cardW = minOf(w * 0.78f, dp(270).toFloat())
+            val cardH = dp(46).toFloat()
+            val cardL = (w - cardW) / 2f
+            val cardT = pillT + pillH + dp(12)
+            rect.set(cardL, cardT, cardL + cardW, cardT + cardH)
+            canvas.drawRoundRect(rect, dp(10).toFloat(), dp(10).toFloat(), islandPaint)
+            canvas.drawRoundRect(rect, dp(10).toFloat(), dp(10).toFloat(), strokePaint)
+
+            canvas.drawRoundRect(
+                RectF(cardL + dp(12), cardT + dp(11), cardL + dp(34), cardT + dp(33)),
+                dp(6).toFloat(),
+                dp(6).toFloat(),
+                bluePaint,
+            )
+            rect.set(cardL + dp(44), cardT + dp(13), cardL + cardW * 0.56f, cardT + dp(19))
+            canvas.drawRoundRect(rect, dp(3).toFloat(), dp(3).toFloat(), dimPaint)
+            rect.set(cardL + dp(44), cardT + dp(25), cardL + cardW * 0.78f, cardT + dp(30))
+            canvas.drawRoundRect(rect, dp(2).toFloat(), dp(2).toFloat(), dimPaint)
+        }
+    }
+
     /** 테두리 선 없는 순수 톤 블록 배경 (One UI Focus Block) */
     private fun tonalShape(fillHex: String, radiusDp: Int): GradientDrawable {
         return GradientDrawable().apply {
@@ -1440,4 +1987,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
+
+    private fun dpF(value: Float): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics)
 }
