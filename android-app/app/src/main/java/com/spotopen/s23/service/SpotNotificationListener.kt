@@ -138,17 +138,20 @@ class SpotNotificationListener : NotificationListenerService() {
             if (SpotPrefs.isPackageTemporarilyMuted(this, pkg)) return
         }
 
-        // 제거할 수 없는 상주 알림 필터 (음악·타이머·통화·녹음·핫스팟 제외)
-        if (cfg.ignorePersistent && !sbn.isClearable && !isMedia && !isTimer && !isLiveSystem) return
+        val powerSaving = SpotPrefs.isBatterySaverActive(this, cfg)
+
+        // 제거할 수 없는 상주 알림 필터 (전체 절약 모드에서는 상주 알림을 항상 필터링)
+        if ((cfg.ignorePersistent || powerSaving) && !sbn.isClearable && !isMedia && !isTimer && !isLiveSystem) return
 
         if (rawTitle.isBlank() && rawText.isBlank()) return
 
-        // 실험실: 단톡방/도배 알림 쿨다운 체크 (음악·타이머·실시간 상태 제외)
+        // 실험실: 단톡방/도배 알림 쿨다운 체크 (전체 절약 모드에서는 최소 8초 적용)
+        val effectiveCooldownSec = if (powerSaving) maxOf(cfg.labSpamCooldownSec, 8) else cfg.labSpamCooldownSec
         val now = System.currentTimeMillis()
         val lastAt = lastAlertByPkg[pkg] ?: 0L
         val isMutedByCooldown = !isMedia && !isTimer && !isLiveSystem &&
-            cfg.labSpamCooldownSec > 0 &&
-            (now - lastAt) < (cfg.labSpamCooldownSec * 1000L)
+            effectiveCooldownSec > 0 &&
+            (now - lastAt) < (effectiveCooldownSec * 1000L)
         if (!isMutedByCooldown) {
             lastAlertByPkg[pkg] = now
         }
@@ -183,7 +186,8 @@ class SpotNotificationListener : NotificationListenerService() {
             appIconCache.put(pkg, it)
         }
 
-        val largeIconBitmap = if (cfg.hideSensitiveContent && sensitive) {
+        // 전체 절약 모드에서는 비-미디어 알림의 대용량 비트맵 디코딩을 생략하고 캐시된 앱 아이콘을 재사용
+        val largeIconBitmap = if ((cfg.hideSensitiveContent && sensitive) || (powerSaving && !isMedia && !isCall)) {
             null
         } else {
             extractLargeIcon(notification)
@@ -215,7 +219,7 @@ class SpotNotificationListener : NotificationListenerService() {
             null
         }
 
-        val isMediaPlaying = if (mediaToken != null) {
+        val isMediaPlaying = if (mediaToken != null && !(powerSaving && isMutedByCooldown)) {
             runCatching {
                 val state = MediaController(this, mediaToken).playbackState?.state
                 state == null ||

@@ -99,6 +99,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
     private var cameraManager: CameraManager? = null
     private var torchCameraId: String? = null
     private var torchEnabled = false
+    private var torchRegistered = false
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
             if (torchCameraId != null && cameraId != torchCameraId) return
@@ -142,7 +143,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         createOverlay()
         scheduleBurnInShift()
-        registerTorchWatcher()
+        syncTorchWatcher(SpotPrefs.load(this))
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -172,7 +173,17 @@ class DynamicIslandOverlayService : AccessibilityService() {
         super.onDestroy()
     }
 
+    private fun syncTorchWatcher(cfg: SpotConfig) {
+        val wantRegistered = cfg.enabled && cfg.showLiveFlashlight && !SpotPrefs.isBatterySaverActive(this, cfg)
+        if (wantRegistered && !torchRegistered) {
+            registerTorchWatcher()
+        } else if (!wantRegistered && torchRegistered) {
+            unregisterTorchWatcher()
+        }
+    }
+
     private fun registerTorchWatcher() {
+        if (torchRegistered) return
         runCatching {
             val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
             cameraManager = cm
@@ -185,13 +196,16 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
             }
             cm.registerTorchCallback(torchCallback, mainHandler)
+            torchRegistered = true
         }
     }
 
     private fun unregisterTorchWatcher() {
+        if (!torchRegistered) return
         runCatching {
             cameraManager?.unregisterTorchCallback(torchCallback)
         }
+        torchRegistered = false
         cameraManager = null
     }
 
@@ -249,8 +263,9 @@ class DynamicIslandOverlayService : AccessibilityService() {
             } else {
                 queue.add(0, payload)
             }
-            // Do not re-bounce or restart morph animation when an existing media/timer notification updates in place
-            val shouldAnimate = !payload.silentUpdate && !isSameActiveItem
+            val powerSaving = SpotPrefs.isBatterySaverActive(this, cfg)
+            // Do not re-bounce or restart morph animation when an existing media/timer notification updates or battery saver is active
+            val shouldAnimate = !payload.silentUpdate && !isSameActiveItem && !powerSaving
             if (shouldAnimate) {
                 if (cfg.autoExpandMessages && !payload.isMedia && !payload.isTimer && !payload.isFlashlight && !payload.isHotspot) {
                     expanded = true
@@ -260,6 +275,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 } else if (!expanded) {
                     pulseCollapsed()
                 }
+            } else if (!payload.silentUpdate && !isSameActiveItem && cfg.autoExpandMessages && !payload.isMedia && !payload.isTimer && !payload.isFlashlight && !payload.isHotspot) {
+                expanded = true
             }
             refreshOverlay(animate = shouldAnimate)
         }
@@ -1000,9 +1017,13 @@ class DynamicIslandOverlayService : AccessibilityService() {
         burnInTask?.let { mainHandler.removeCallbacks(it) }
         val task = object : Runnable {
             override fun run() {
-                burnInStep = (burnInStep + 1) % 4
-                refreshOverlay(animate = false)
-                mainHandler.postDelayed(this, 60_000L)
+                val cfg = SpotPrefs.load(this@DynamicIslandOverlayService)
+                val powerSaving = SpotPrefs.isBatterySaverActive(this@DynamicIslandOverlayService, cfg)
+                if (cfg.labBurnInShift && rootWrapper?.visibility == View.VISIBLE) {
+                    burnInStep = (burnInStep + 1) % 4
+                    refreshOverlay(animate = false)
+                }
+                mainHandler.postDelayed(this, if (powerSaving) 180_000L else 60_000L)
             }
         }
         burnInTask = task
@@ -1039,11 +1060,17 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 } else {
                     expandedMeta?.text = "${cur.appName} · $formatted"
                 }
-                mainHandler.postDelayed(this, 1000L)
+                val saving = SpotPrefs.isBatterySaverActive(this@DynamicIslandOverlayService)
+                val nextDelayMs = when {
+                    saving && !expanded -> 5_000L
+                    saving -> 2_000L
+                    else -> 1_000L
+                }
+                mainHandler.postDelayed(this, nextDelayMs)
             }
         }
         chronometerTask = task
-        mainHandler.postDelayed(task, 1000L)
+        mainHandler.postDelayed(task, 1_000L)
     }
 
     private fun stopChronometer() {
@@ -1061,12 +1088,13 @@ class DynamicIslandOverlayService : AccessibilityService() {
     private fun updateVisibilityOnly() {
         val wrapper = rootWrapper ?: return
         val cfg = SpotPrefs.load(this)
+        val powerSaving = SpotPrefs.isBatterySaverActive(this, cfg)
         val item = queue.firstOrNull()
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val shouldHide = !cfg.enabled ||
             (cfg.labAutoHideLandscape && isLandscape) ||
             (cfg.hideWhenAppOpen && item != null && item.packageName == activePackage && item.packageName != packageName) ||
-            (item == null && !cfg.alwaysShowCutout)
+            (item == null && (!cfg.alwaysShowCutout || powerSaving))
         wrapper.visibility = if (shouldHide) View.GONE else View.VISIBLE
     }
 
@@ -1075,6 +1103,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
         val pill = mainPill ?: return
         val params = windowParams ?: return
         val cfg = SpotPrefs.load(this)
+        val powerSaving = SpotPrefs.isBatterySaverActive(this, cfg)
+        syncTorchWatcher(cfg)
         val item = queue.firstOrNull()
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -1086,7 +1116,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
             return
         }
 
-        if (!cfg.enabled || (item == null && !cfg.alwaysShowCutout)) {
+        if (!cfg.enabled || (item == null && (!cfg.alwaysShowCutout || powerSaving))) {
             stopEqAnimation()
             stopChronometer()
             wrapper.visibility = View.GONE
@@ -1127,7 +1157,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
         params.flags = flags
 
-        val secondary = if (cfg.allowTwoPopups && !expanded && queue.size >= 2) queue[1] else null
+        val secondary = if (cfg.allowTwoPopups && !powerSaving && !expanded && queue.size >= 2) queue[1] else null
         val leftSpacer = wrapper.findViewWithTag<View>("dual_left_spacer")
         if (secondary != null) {
             secondaryBubble?.visibility = View.VISIBLE
@@ -1173,7 +1203,11 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     collapsedLabel?.visibility = View.GONE
                     eqContainer?.visibility = View.VISIBLE
                     setEqColor(item.accentColor)
-                    if (resolveMediaPlaying(item)) startEqAnimation() else stopEqAnimation(resetLow = true)
+                    if (resolveMediaPlaying(item) && !powerSaving) {
+                        startEqAnimation()
+                    } else {
+                        stopEqAnimation(resetLow = true)
+                    }
                     collapsedRightSlot?.layoutParams?.width = dp(24)
                 }
                 item.chronometerStartMs > 0L -> {
@@ -1310,10 +1344,11 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
 
         if (expanded && !replyOpen && cfg.labAutoCollapseSec > 0 && item != null && !item.isFlashlight && item.chronometerStartMs <= 0L) {
-            scheduleAutoCollapse(cfg.labAutoCollapseSec * 1000L)
+            val collapseSec = if (powerSaving) minOf(cfg.labAutoCollapseSec, 3) else cfg.labAutoCollapseSec
+            scheduleAutoCollapse(collapseSec * 1000L)
         }
 
-        if (animate && (currentW != targetW || currentH != targetH)) {
+        if (animate && !powerSaving && (currentW != targetW || currentH != targetH)) {
             animatePillSize(targetW, targetH, cfg.fastAnimation)
             if (expanded) {
                 expandedCard?.alpha = 0f

@@ -56,6 +56,10 @@ data class SpotConfig(
     val swipeAction: String = "dismiss",       // "dismiss" | "collapse" | "mute_1h" | "open"
     val longPressAction: String = "open",      // "open" | "dismiss" | "mute_1h" | "collapse"
     val excludedPackages: Set<String> = emptySet(),
+
+    // 전체 배터리 절약 모드
+    val overallBatterySaver: Boolean = false,
+    val followSystemPowerSave: Boolean = true,
 )
 
 object SpotPrefs {
@@ -108,7 +112,18 @@ object SpotPrefs {
             swipeAction = sp.getString("swipe_action", base.swipeAction) ?: base.swipeAction,
             longPressAction = sp.getString("long_press_action", base.longPressAction) ?: base.longPressAction,
             excludedPackages = excluded,
+            overallBatterySaver = sp.getBoolean("overall_battery_saver", base.overallBatterySaver),
+            followSystemPowerSave = sp.getBoolean("follow_system_power_save", base.followSystemPowerSave),
         )
+    }
+
+    fun isBatterySaverActive(context: Context, cfg: SpotConfig = load(context)): Boolean {
+        if (cfg.overallBatterySaver) return true
+        if (cfg.followSystemPowerSave) {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            if (pm?.isPowerSaveMode == true) return true
+        }
+        return false
     }
 
     fun saveBoolean(context: Context, key: String, value: Boolean) {
@@ -201,6 +216,8 @@ object SpotPrefs {
             put("show_live_hotspot", cfg.showLiveHotspot)
             put("swipe_action", cfg.swipeAction)
             put("long_press_action", cfg.longPressAction)
+            put("overall_battery_saver", cfg.overallBatterySaver)
+            put("follow_system_power_save", cfg.followSystemPowerSave)
             put(KEY_EXCLUDED, excludedArr)
         }.toString(2)
     }
@@ -219,7 +236,7 @@ object SpotPrefs {
                 "lab_burn_in_shift", "lab_auto_hide_landscape", "lab_pass_through_idle",
                 "lab_eco_battery_saver", "lab_strict_privacy", "inline_reply_enabled",
                 "show_live_call_timer", "show_live_recording", "show_live_flashlight",
-                "show_live_hotspot",
+                "show_live_hotspot", "overall_battery_saver", "follow_system_power_save",
             )
             boolKeys.forEach { k ->
                 if (obj.has(k)) editor.putBoolean(k, obj.optBoolean(k))

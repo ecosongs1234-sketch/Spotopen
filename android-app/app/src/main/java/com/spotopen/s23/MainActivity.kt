@@ -238,6 +238,44 @@ class MainActivity : AppCompatActivity() {
         testCard.addView(buildPreviewButtonRow(testRow2, topPadDp = 4, bottomPadDp = 12))
         contentContainer.addView(testCard)
 
+        // 전체 배터리 절약 모드 카드
+        val saverActive = SpotPrefs.isBatterySaverActive(this, cfg)
+        addSectionTitle("배터리 절약 모드")
+        val saverCard = createCard()
+        saverCard.addView(TextView(this).apply {
+            text = if (saverActive) {
+                if (cfg.overallBatterySaver) "현재 작동 중 · 수동 절약 모드" else "현재 작동 중 · 갤럭시 절전 모드 연동"
+            } else {
+                "현재 일반 모드 · 모든 애니메이션 및 감지 활성"
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(if (saverActive) accentGreen else muted)
+            setPadding(dp(18), dp(14), dp(18), dp(6))
+        })
+        addToggleRow(
+            saverCard,
+            "전체 배터리 절약 모드",
+            "애니메이션·이퀄라이저·손전등 감지·대기 표시·듀얼 버블을 일괄 중지",
+            cfg.overallBatterySaver,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "overall_battery_saver", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+            renderTabs()
+        }
+        addDivider(saverCard)
+        addToggleRow(
+            saverCard,
+            "갤럭시 절전 모드 자동 연동",
+            "One UI 절전 모드가 켜지면 자동으로 절약 동작 적용",
+            cfg.followSystemPowerSave,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "follow_system_power_save", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+            renderTabs()
+        }
+        contentContainer.addView(saverCard)
+
         // 기본 동작 카드
         addSectionTitle("기본 동작")
         val mainCard = createCard()
@@ -279,6 +317,7 @@ class MainActivity : AppCompatActivity() {
         addDivider(liveCard)
         addToggleRow(liveCard, "손전등 켜짐 표시", "후면 플래시 켜짐 시 탭해서 바로 끄기", cfg.showLiveFlashlight) { v ->
             SpotPrefs.saveBoolean(this, "show_live_flashlight", v)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         addDivider(liveCard)
         addToggleRow(liveCard, "모바일 핫스팟 표시", "핫스팟·테더링 사용 중 상태 배지 표시", cfg.showLiveHotspot) { v ->
