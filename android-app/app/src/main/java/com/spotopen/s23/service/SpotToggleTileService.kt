@@ -2,6 +2,7 @@ package com.spotopen.s23.service
 
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.spotopen.s23.data.SamsungDedupHelper
 import com.spotopen.s23.data.SpotPrefs
 
 /**
@@ -16,8 +17,9 @@ class SpotToggleTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val cfg = SpotPrefs.load(this)
-        SpotPrefs.saveBoolean(this, "enabled", !cfg.enabled)
+        val nextEnabled = !SpotPrefs.load(this).enabled
+        SpotPrefs.saveBoolean(this, "enabled", nextEnabled)
+        SamsungDedupHelper.syncOnSpotToggle(this, nextEnabled)
         DynamicIslandOverlayService.instance?.refreshOverlay(false)
         syncTile()
     }

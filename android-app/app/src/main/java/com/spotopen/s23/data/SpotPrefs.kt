@@ -78,6 +78,10 @@ data class SpotConfig(
     val lockscreenMode: String = "icon_only",  // "normal" | "icon_only" | "hide"
     val showProgressSummary: Boolean = true,
     val appAccentColors: Map<String, String> = emptyMap(),
+
+    // 삼성 기본 팝업 중복 방지 (원클릭)
+    val samsungDedupManaged: Boolean = false,
+    val samsungDedupAutoRestore: Boolean = true,
 )
 
 object SpotPrefs {
@@ -148,6 +152,8 @@ object SpotPrefs {
             lockscreenMode = sp.getString("lockscreen_mode", base.lockscreenMode) ?: base.lockscreenMode,
             showProgressSummary = sp.getBoolean("show_progress_summary", base.showProgressSummary),
             appAccentColors = accentMap,
+            samsungDedupManaged = sp.getBoolean("samsung_dedup_managed", base.samsungDedupManaged),
+            samsungDedupAutoRestore = sp.getBoolean("samsung_dedup_auto_restore", base.samsungDedupAutoRestore),
         )
     }
 
@@ -309,6 +315,8 @@ object SpotPrefs {
             put("vip_auto_expand", cfg.vipAutoExpand)
             put("lockscreen_mode", cfg.lockscreenMode)
             put("show_progress_summary", cfg.showProgressSummary)
+            put("samsung_dedup_managed", cfg.samsungDedupManaged)
+            put("samsung_dedup_auto_restore", cfg.samsungDedupAutoRestore)
             put(KEY_ACCENT_MAP, accentObj)
             put(KEY_EXCLUDED, excludedArr)
         }.toString(2)
@@ -331,6 +339,7 @@ object SpotPrefs {
                 "show_live_hotspot", "overall_battery_saver", "follow_system_power_save",
                 "haptic_enabled", "schedule_enabled", "schedule_auto_saver",
                 "schedule_priority_only", "vip_auto_expand", "show_progress_summary",
+                "samsung_dedup_managed", "samsung_dedup_auto_restore",
             )
             boolKeys.forEach { k ->
                 if (obj.has(k)) editor.putBoolean(k, obj.optBoolean(k))

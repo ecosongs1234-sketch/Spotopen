@@ -25,6 +25,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
+import com.spotopen.s23.data.SamsungDedupHelper
 import com.spotopen.s23.data.SpotHistoryStore
 import com.spotopen.s23.data.SpotPrefs
 import com.spotopen.s23.service.DynamicIslandOverlayService
@@ -288,12 +289,18 @@ class MainActivity : AppCompatActivity() {
         }
         contentContainer.addView(saverCard)
 
+        // 삼성 기본 팝업 중복 방지 (원클릭)
+        addSectionTitle("삼성 알림 중복 방지")
+        contentContainer.addView(buildSamsungDedupCard(cfg))
+
         // 기본 동작 카드
         addSectionTitle("기본 동작")
         val mainCard = createCard()
         addToggleRow(mainCard, "알림 팝업 활성화", "펀치홀 주변에 알림을 표시합니다", cfg.enabled) { v ->
             SpotPrefs.saveBoolean(this, "enabled", v)
+            SamsungDedupHelper.syncOnSpotToggle(this, v)
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
+            renderTabs()
         }
         addDivider(mainCard)
         addToggleRow(mainCard, "인라인 빠른 답장", "확장 카드 안에서 바로 답장 입력·전송", cfg.inlineReplyEnabled) { v ->
@@ -692,7 +699,7 @@ class MainActivity : AppCompatActivity() {
         }
         contentContainer.addView(smartCard)
 
-        addSectionTitle("보안 · One UI 중복 알림")
+        addSectionTitle("보안 · 프라이버시")
         val privacyCard = createCard()
         addToggleRow(
             privacyCard,
@@ -702,17 +709,126 @@ class MainActivity : AppCompatActivity() {
         ) { v ->
             SpotPrefs.saveBoolean(this, "lab_strict_privacy", v)
         }
-        addDivider(privacyCard)
-        addActionRow(
-            privacyCard,
-            "삼성 기본 팝업 끄기 (중복 방지)",
-            "One UI 알림 팝업 스타일 설정 열기",
-        ) {
-            runCatching {
-                startActivity(Intent(Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS))
-            }
-        }
         contentContainer.addView(privacyCard)
+
+        addSectionTitle("One UI 중복 알림 (원클릭)")
+        contentContainer.addView(buildSamsungDedupCard(cfg))
+    }
+
+    private fun buildSamsungDedupCard(cfg: com.spotopen.s23.data.SpotConfig): LinearLayout {
+        val hasPerm = SamsungDedupHelper.hasWriteSecureSettings(this)
+        val suppressed = SamsungDedupHelper.isHeadsUpSuppressed(this)
+        val card = createCard()
+        card.addView(TextView(this).apply {
+            text = when {
+                suppressed -> "현재 작동 중 · 삼성 상단 팝업 숨김 (SpotOpen만 표시)"
+                hasPerm -> "현재 꺼짐 · 삼성 기본 팝업과 함께 표시 중"
+                else -> "최초 1회 ADB 권한 허용 필요 · 이후 원클릭 전환"
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(
+                when {
+                    suppressed -> accentGreen
+                    hasPerm -> muted
+                    else -> accentOrange
+                },
+            )
+            setPadding(dp(18), dp(14), dp(18), dp(6))
+        })
+        addToggleRow(
+            card,
+            "삼성 팝업 중복 방지",
+            "기본 플로팅 팝업만 원클릭으로 숨깁니다 (알림창 목록 유지)",
+            suppressed,
+        ) { turnOn ->
+            if (!hasPerm) {
+                Toast.makeText(
+                    this,
+                    "아래 'ADB 명령어 복사'로 1회 권한을 허용해 주세요",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                renderTabs()
+                return@addToggleRow
+            }
+            val ok = SamsungDedupHelper.setHeadsUpSuppressed(this, turnOn)
+            if (ok) {
+                SpotPrefs.saveBoolean(this, "samsung_dedup_managed", turnOn)
+                Toast.makeText(
+                    this,
+                    if (turnOn) "삼성 팝업 숨김 켜짐" else "삼성 팝업 다시 켜짐",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } else {
+                Toast.makeText(this, "시스템 설정 변경에 실패했습니다", Toast.LENGTH_SHORT).show()
+            }
+            renderTabs()
+        }
+        addDivider(card)
+        addToggleRow(
+            card,
+            "SpotOpen 끌 때 자동 복구",
+            "SpotOpen을 끄면 삼성 기본 팝업을 자동으로 다시 켭니다",
+            cfg.samsungDedupAutoRestore,
+        ) { v ->
+            SpotPrefs.saveBoolean(this, "samsung_dedup_auto_restore", v)
+        }
+        if (!hasPerm) {
+            addDivider(card)
+            val btnRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(14), dp(12), dp(14), dp(8))
+            }
+            val copyBtn = TextView(this).apply {
+                text = "ADB 명령어 복사"
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(white)
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                background = cardDrawable("#3B82F6", "#3B82F6", 10)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener {
+                    val copied = SamsungDedupHelper.copyAdbCommand(this@MainActivity)
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (copied) "ADB 명령어를 복사했습니다" else "복사에 실패했습니다",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+            val openBtn = TextView(this).apply {
+                text = "삼성 설정 열기"
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(muted)
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                background = cardDrawable("#1E1E22", "#2A2A30", 10)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(8)
+                }
+                setOnClickListener {
+                    runCatching {
+                        startActivity(Intent(Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS))
+                    }
+                }
+            }
+            btnRow.addView(copyBtn)
+            btnRow.addView(openBtn)
+            card.addView(btnRow)
+            card.addView(TextView(this).apply {
+                text = SamsungDedupHelper.ADB_COMMAND
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                typeface = Typeface.MONOSPACE
+                setTextColor(Color.parseColor("#71717A"))
+                setLineSpacing(dp(2).toFloat(), 1f)
+                setPadding(dp(16), dp(2), dp(16), dp(14))
+            })
+        }
+        return card
     }
 
     private fun renderAppsAndHistoryTab() {
@@ -1035,7 +1151,7 @@ class MainActivity : AppCompatActivity() {
         addSectionTitle("빠른 설정 타일 안내")
         val tileCard = createCard()
         tileCard.addView(TextView(this).apply {
-            text = "상단 빠른 설정창을 내려 편집(+)을 누르면 'SpotOpen' 켜기/끄기 타일과 'Spot 절약' 타일을 추가해 한 번에 제어할 수 있습니다."
+            text = "상단 빠른 설정창을 내려 편집(+)을 누르면 'SpotOpen', 'Spot 절약', '중복 방지' 타일을 추가해 한 번에 제어할 수 있습니다."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setLineSpacing(dp(4).toFloat(), 1f)
             setTextColor(muted)
