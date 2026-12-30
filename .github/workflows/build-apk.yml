@@ -35,28 +35,45 @@ jobs:
           gradle-version: '8.7'
           validate-wrappers: false
 
-      - name: Restore fixed debug keystore cache
+      - name: Restore fixed keystore cache
+        id: keystore_cache
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: spotopen-debug-keystore-v1
+          path: /home/runner/.spotopen/debug.keystore
+          key: spotopen-fixed-keystore-v2
 
-      - name: Configure optional Secrets keystore
+      - name: Prepare fixed signing keystore
         env:
           SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_ALIAS_PASSWORD: ${{ secrets.SIGNING_ALIAS_PASSWORD }}
         run: |
+          mkdir -p /home/runner/.spotopen
           if [ -n "$SIGNING_KEY_BASE64" ]; then
-            echo "$SIGNING_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/spotopen-fixed.keystore"
-            echo "SPOTOPEN_KEYSTORE_PATH=$RUNNER_TEMP/spotopen-fixed.keystore" >> "$GITHUB_ENV"
+            echo "$SIGNING_KEY_BASE64" | base64 --decode > /home/runner/.spotopen/secrets.keystore
+            echo "SPOTOPEN_KEYSTORE_PATH=/home/runner/.spotopen/secrets.keystore" >> "$GITHUB_ENV"
             echo "SPOTOPEN_KEYSTORE_PASS=$SIGNING_KEY_PASSWORD" >> "$GITHUB_ENV"
             echo "SPOTOPEN_KEY_ALIAS=${SIGNING_KEY_ALIAS:-spotopen}" >> "$GITHUB_ENV"
             echo "SPOTOPEN_KEY_PASS=${SIGNING_ALIAS_PASSWORD:-$SIGNING_KEY_PASSWORD}" >> "$GITHUB_ENV"
-            echo "Using fixed keystore from GitHub Secrets"
+            echo "Using permanent keystore from GitHub Secrets"
           else
-            echo "Using cached debug.keystore for overwrite updates"
+            if [ ! -f /home/runner/.spotopen/debug.keystore ]; then
+              echo "No cached keystore found; generating new fixed keystore..."
+              keytool -genkeypair -v \
+                -keystore /home/runner/.spotopen/debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=SpotOpen,O=SpotOpen,C=KR"
+            else
+              echo "Restored existing cached keystore!"
+            fi
+            echo "SPOTOPEN_KEYSTORE_PATH=/home/runner/.spotopen/debug.keystore" >> "$GITHUB_ENV"
+            echo "SPOTOPEN_KEYSTORE_PASS=android" >> "$GITHUB_ENV"
+            echo "SPOTOPEN_KEY_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
+            echo "SPOTOPEN_KEY_PASS=android" >> "$GITHUB_ENV"
           fi
 
       - name: Build Debug APK
@@ -65,6 +82,16 @@ jobs:
           SPOTOPEN_VERSION_CODE: ${{ github.run_number }}
           SPOTOPEN_VERSION_NAME: 1.0.${{ github.run_number }}
         run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Verify APK signature fingerprint
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          APKSIGNER="$(find "$SDK_DIR/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs android-app/app/build/outputs/apk/debug/app-debug.apk
+          else
+            keytool -printcert -jarfile android-app/app/build/outputs/apk/debug/app-debug.apk | head -n 20 || true
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
