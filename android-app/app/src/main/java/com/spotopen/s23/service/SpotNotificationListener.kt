@@ -9,10 +9,14 @@ import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.PowerManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.LruCache
 import com.spotopen.s23.data.SpotPrefs
 
 data class SpotAction(
@@ -38,12 +42,16 @@ data class SpotPayload(
     val accentColor: Int,
     val isClearable: Boolean,
     val silentUpdate: Boolean = false,
+    val mediaToken: MediaSession.Token? = null,
+    val isMediaPlaying: Boolean = true,
 )
 
 class SpotNotificationListener : NotificationListenerService() {
 
     private val otpRegex = Regex("""\b\d{4,8}\b""")
     private val lastAlertByPkg = mutableMapOf<String, Long>()
+    private val appIconCache = LruCache<String, Bitmap>(24)
+    private val appNameCache = LruCache<String, String>(32)
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -75,8 +83,8 @@ class SpotNotificationListener : NotificationListenerService() {
         val extras = notification.extras ?: return
 
         val category = notification.category
-        val isMedia = category == Notification.CATEGORY_TRANSPORT ||
-            extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
+        val mediaToken = extractMediaToken(extras)
+        val isMedia = category == Notification.CATEGORY_TRANSPORT || mediaToken != null
         val isTimer = category == Notification.CATEGORY_ALARM ||
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && category == Notification.CATEGORY_STOPWATCH)
         val isCall = category == Notification.CATEGORY_CALL
@@ -99,10 +107,12 @@ class SpotNotificationListener : NotificationListenerService() {
             lastAlertByPkg[sbn.packageName] = now
         }
 
-        val appName = runCatching {
+        val appName = appNameCache.get(sbn.packageName) ?: runCatching {
             val info = packageManager.getApplicationInfo(sbn.packageName, 0)
             packageManager.getApplicationLabel(info).toString()
-        }.getOrDefault(sbn.packageName.substringAfterLast('.'))
+        }.getOrDefault(sbn.packageName.substringAfterLast('.')).also {
+            appNameCache.put(sbn.packageName, it)
+        }
 
         val baseSensitive = notification.visibility == Notification.VISIBILITY_SECRET ||
             rawText.contains("인증번호") ||
@@ -121,9 +131,11 @@ class SpotNotificationListener : NotificationListenerService() {
         val displayTitle = if (shouldHide) appName else rawTitle
         val displayText = if (shouldHide) "민감한 콘텐츠 보호됨" else rawText
 
-        val appIconBitmap = runCatching {
+        val appIconBitmap = appIconCache.get(sbn.packageName) ?: runCatching {
             drawableToBitmap(packageManager.getApplicationIcon(sbn.packageName), 96)
-        }.getOrNull()
+        }.getOrNull()?.also {
+            appIconCache.put(sbn.packageName, it)
+        }
 
         val largeIconBitmap = if (cfg.hideSensitiveContent && sensitive) {
             null
@@ -131,36 +143,49 @@ class SpotNotificationListener : NotificationListenerService() {
             extractLargeIcon(notification)
         }
 
-        val rawActions = notification.actions
-            ?.mapNotNull { action ->
-                val label = action.title?.toString()?.trim().orEmpty()
-                if (label.isEmpty()) null else SpotAction(label, action.actionIntent)
+        // Preserve icon-only actions too (some media players leave action.title blank)
+        val indexedActions = notification.actions
+            ?.mapIndexed { idx, action ->
+                val rawLabel = action.title?.toString()?.trim().orEmpty()
+                val label = if (rawLabel.isNotEmpty()) rawLabel else "action_$idx"
+                SpotAction(label, action.actionIntent)
             }
             .orEmpty()
 
-        val actions = if (isMedia && rawActions.size > 3) {
-            val prev = rawActions.firstOrNull { a ->
-                val l = a.title.lowercase()
-                l.contains("prev") || l.contains("이전") || l.contains("rewind") || l.contains("되감")
-            }
-            val toggle = rawActions.firstOrNull { a ->
-                val l = a.title.lowercase()
-                l.contains("pause") || l.contains("play") || l.contains("일시정지") || l.contains("재생") || l.contains("정지")
-            }
-            val next = rawActions.firstOrNull { a ->
-                val l = a.title.lowercase()
-                l.contains("next") || l.contains("다음") || l.contains("skip") || l.contains("forward")
-            }
-            listOfNotNull(prev, toggle, next).ifEmpty { rawActions.take(3) }
+        val isMediaPlaying = if (mediaToken != null) {
+            runCatching {
+                val state = MediaController(this, mediaToken).playbackState?.state
+                state == null ||
+                    state == PlaybackState.STATE_PLAYING ||
+                    state == PlaybackState.STATE_BUFFERING
+            }.getOrDefault(true)
         } else {
-            rawActions.take(3)
+            true
+        }
+
+        val actions = if (isMedia) {
+            val compactIndices = extras.getIntArray(Notification.EXTRA_COMPACT_ACTIONS)
+            val fromCompact = compactIndices
+                ?.mapNotNull { indexedActions.getOrNull(it) }
+                ?.takeIf { it.size == 3 }
+            if (fromCompact != null) {
+                fromCompact
+            } else {
+                val prev = indexedActions.firstOrNull { isPrevLabel(it.title) }
+                val toggle = indexedActions.firstOrNull { isPlayPauseLabel(it.title) }
+                val next = indexedActions.firstOrNull { isNextLabel(it.title) }
+                val picked = listOfNotNull(prev, toggle, next)
+                if (picked.size == 3) picked else indexedActions.take(3)
+            }
+        } else {
+            indexedActions.filterNot { it.title.startsWith("action_") }.take(3)
         }
 
         val timeFormat = android.text.format.DateFormat.format("HH:mm", sbn.postTime).toString()
         val accent = if (notification.color != Notification.COLOR_DEFAULT) {
             notification.color or 0xFF000000.toInt()
         } else {
-            0xFF5B9FD3.toInt()
+            0xFF2EA067.toInt()
         }
 
         DynamicIslandOverlayService.instance?.pushNotification(
@@ -182,6 +207,8 @@ class SpotNotificationListener : NotificationListenerService() {
                 accentColor = accent,
                 isClearable = sbn.isClearable,
                 silentUpdate = isMutedByCooldown,
+                mediaToken = mediaToken,
+                isMediaPlaying = isMediaPlaying,
             )
         )
     }
@@ -189,6 +216,41 @@ class SpotNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
         DynamicIslandOverlayService.instance?.removeNotification(sbn.key)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractMediaToken(extras: android.os.Bundle): MediaSession.Token? {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelable(Notification.EXTRA_MEDIA_SESSION, MediaSession.Token::class.java)
+            } else {
+                extras.getParcelable(Notification.EXTRA_MEDIA_SESSION) as? MediaSession.Token
+            }
+        }.getOrNull()
+    }
+
+    private fun isPrevLabel(title: String): Boolean {
+        val l = title.lowercase()
+        return l.contains("prev") || l.contains("이전") || l.contains("rewind") || l.contains("되감")
+    }
+
+    private fun isPlayPauseLabel(title: String): Boolean {
+        val l = title.lowercase()
+        return l.contains("pause") ||
+            l.contains("play") ||
+            l.contains("resume") ||
+            l.contains("toggle") ||
+            l.contains("일시") ||
+            l.contains("재생") ||
+            l.contains("정지") ||
+            l.contains("중지") ||
+            l.contains("멈") ||
+            l.contains("계속")
+    }
+
+    private fun isNextLabel(title: String): Boolean {
+        val l = title.lowercase()
+        return l.contains("next") || l.contains("다음") || l.contains("skip") || l.contains("forward")
     }
 
     private fun extractLargeIcon(notification: Notification): Bitmap? {

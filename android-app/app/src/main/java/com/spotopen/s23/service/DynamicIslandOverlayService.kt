@@ -1,7 +1,6 @@
 package com.spotopen.s23.service
 
 import android.accessibilityservice.AccessibilityService
-import android.animation.AnimatorSet
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.ActivityOptions
@@ -21,6 +20,8 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.media.session.MediaController
+import android.media.session.PlaybackState
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -79,12 +80,20 @@ class DynamicIslandOverlayService : AccessibilityService() {
     private val queue = mutableListOf<SpotPayload>()
     private var activePackage: String? = null
     private var expanded = false
-    private var morphAnimator: AnimatorSet? = null
+    private var morphAnimator: ValueAnimator? = null
     private var autoCollapseTask: Runnable? = null
     private var burnInTask: Runnable? = null
     private var burnInStep = 0
     private var lastActionsSignature: String? = null
+    private var lastBgSignature: String? = null
+    private var lastCollapsedIconSrc: Bitmap? = null
+    private var lastExpandedIconSrc: Bitmap? = null
+    private var lastSecondaryIconSrc: Bitmap? = null
+    private var lastLayoutParamsHash: Int = 0
     private var previewMusicPlaying = true
+    private var optimisticMediaPlaying: Boolean? = null
+    private var optimisticMediaKey: String? = null
+    private var optimisticMediaUntilMs: Long = 0L
 
     private var currentW = 0
     private var currentH = 0
@@ -128,14 +137,17 @@ class DynamicIslandOverlayService : AccessibilityService() {
     fun pushNotification(payload: SpotPayload) {
         mainHandler.post {
             val cfg = SpotPrefs.load(this)
+            val prevTopKey = queue.firstOrNull()?.key
+            val isSameActiveItem = prevTopKey == payload.key
             queue.removeAll { it.key == payload.key }
             if (cfg.reverseOrder) {
                 queue.add(payload)
             } else {
                 queue.add(0, payload)
             }
-            // 실험실: 단톡방 도배 쿨다운 중이면 조용히 내용만 갱신하고 재확장/바운스 방지
-            if (!payload.silentUpdate) {
+            // Do not re-bounce or restart morph animation when an existing media/timer notification updates in place
+            val shouldAnimate = !payload.silentUpdate && !isSameActiveItem
+            if (shouldAnimate) {
                 if (cfg.autoExpandMessages && !payload.isMedia && !payload.isTimer) {
                     expanded = true
                     if (cfg.labAutoCollapseSec > 0) {
@@ -145,7 +157,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     pulseCollapsed()
                 }
             }
-            refreshOverlay(animate = !payload.silentUpdate)
+            refreshOverlay(animate = shouldAnimate)
         }
     }
 
@@ -300,7 +312,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     cornerRadius = dp(2).toFloat()
                     setColor(Color.parseColor("#2EA067"))
                 }
-                layoutParams = LinearLayout.LayoutParams(dp(3), dp(6 + (idx % 2) * 5)).apply {
+                scaleY = if (idx % 2 == 0) 0.45f else 0.85f
+                layoutParams = LinearLayout.LayoutParams(dp(3), dp(14)).apply {
                     if (idx > 0) marginStart = dp(2)
                 }
             }
@@ -687,9 +700,15 @@ class DynamicIslandOverlayService : AccessibilityService() {
         val isNotchCollapsed = cfg.notchStyle && !expanded
         val notchEarPx = if (isNotchCollapsed) dp(12) else 0
         val notchDropPx = if (isNotchCollapsed) dp(cfg.offsetYDp.coerceIn(0, 32)) else 0
-        pill.background = buildSolidBackground(cfg, expanded, item)
+        val bgSig = "${cfg.notchStyle}|$expanded|${cfg.cornerRadiusPct}|${cfg.colorMode}|${item?.accentColor}|${item?.isMedia}"
+        if (bgSig != lastBgSignature) {
+            lastBgSignature = bgSig
+            pill.background = buildSolidBackground(cfg, expanded, item)
+        }
         pill.elevation = if (cfg.notchStyle) 0f else dp(6).toFloat()
-        pill.setPadding(notchEarPx, 0, notchEarPx, 0)
+        if (pill.paddingLeft != notchEarPx || pill.paddingRight != notchEarPx) {
+            pill.setPadding(notchEarPx, 0, notchEarPx, 0)
+        }
         applyDisplayCutoutMode(params)
 
         // 실험실: 대기 중(알림 없음)일 때 상단 터치가 아래 앱으로 통과되도록 설정
@@ -707,7 +726,11 @@ class DynamicIslandOverlayService : AccessibilityService() {
         if (secondary != null) {
             secondaryBubble?.visibility = View.VISIBLE
             leftSpacer?.visibility = View.INVISIBLE
-            secondaryBubble?.setImageBitmap(circularCrop(secondary.largeIcon ?: secondary.appIcon))
+            val secSrc = secondary.largeIcon ?: secondary.appIcon
+            if (secSrc !== lastSecondaryIconSrc) {
+                lastSecondaryIconSrc = secSrc
+                secondaryBubble?.setImageBitmap(circularCrop(secSrc))
+            }
         } else {
             secondaryBubble?.visibility = View.GONE
             leftSpacer?.visibility = View.GONE
@@ -731,7 +754,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
             collapsedRow?.visibility = View.VISIBLE
 
             val iconBmp = item.largeIcon ?: item.appIcon
-            collapsedIcon?.setImageBitmap(circularCrop(iconBmp))
+            if (iconBmp !== lastCollapsedIconSrc) {
+                lastCollapsedIconSrc = iconBmp
+                collapsedIcon?.setImageBitmap(circularCrop(iconBmp))
+            }
 
             when {
                 item.isMedia && cfg.showVisualizer -> {
@@ -739,7 +765,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     collapsedLabel?.visibility = View.GONE
                     eqContainer?.visibility = View.VISIBLE
                     setEqColor(item.accentColor)
-                    startEqAnimation()
+                    if (resolveMediaPlaying(item)) startEqAnimation() else stopEqAnimation(resetLow = true)
                     collapsedRightSlot?.layoutParams?.width = dp(24)
                 }
                 item.isTimer -> {
@@ -811,7 +837,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
             }
 
             val iconBmp = item.largeIcon ?: item.appIcon
-            expandedIcon?.setImageBitmap(circularCrop(iconBmp))
+            if (iconBmp !== lastExpandedIconSrc) {
+                lastExpandedIconSrc = iconBmp
+                expandedIcon?.setImageBitmap(circularCrop(iconBmp))
+            }
             expandedTitle?.text = item.title
             expandedMeta?.text = "${item.appName} · ${item.timeLabel}"
             expandedBody?.maxLines = cfg.maxTextLines
@@ -842,24 +871,33 @@ class DynamicIslandOverlayService : AccessibilityService() {
             expanded -> maxOf(dp(cfg.offsetYDp), dp(12))
             else -> dp(cfg.offsetYDp + shiftY)
         }
-        runCatching { windowManager?.updateViewLayout(wrapper, params) }
+        val paramsHash = ((params.x * 31 + params.y) * 31 + params.flags) * 31 +
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) params.layoutInDisplayCutoutMode else 0)
+        if (paramsHash != lastLayoutParamsHash) {
+            lastLayoutParamsHash = paramsHash
+            runCatching { windowManager?.updateViewLayout(wrapper, params) }
+        }
 
         if (expanded && cfg.labAutoCollapseSec > 0) {
             scheduleAutoCollapse(cfg.labAutoCollapseSec * 1000L)
         }
 
-        if (animate) {
+        if (animate && (currentW != targetW || currentH != targetH)) {
             animatePillSize(targetW, targetH, cfg.fastAnimation)
             if (expanded) {
                 expandedCard?.alpha = 0f
-                expandedCard?.animate()?.alpha(1f)?.setStartDelay(60L)?.setDuration(160L)?.start()
+                expandedCard?.animate()?.alpha(1f)?.setStartDelay(45L)?.setDuration(150L)?.start()
             }
         } else {
+            morphAnimator?.cancel()
+            val sizeChanged = currentW != targetW || currentH != targetH
             currentW = targetW
             currentH = targetH
-            pill.layoutParams = (pill.layoutParams as LinearLayout.LayoutParams).apply {
-                width = targetW
-                height = targetH
+            if (sizeChanged) {
+                val lp = pill.layoutParams as LinearLayout.LayoutParams
+                lp.width = targetW
+                lp.height = targetH
+                pill.layoutParams = lp
             }
             if (expanded) expandedCard?.alpha = 1f
         }
@@ -885,6 +923,58 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
     }
 
+    private fun resolveMediaPlaying(item: SpotPayload): Boolean {
+        val isPreview = item.key.startsWith("preview-")
+        if (isPreview) return previewMusicPlaying
+        val now = System.currentTimeMillis()
+        if (item.key == optimisticMediaKey && now < optimisticMediaUntilMs) {
+            optimisticMediaPlaying?.let { return it }
+        }
+        val token = item.mediaToken
+        if (token != null) {
+            return runCatching {
+                val state = MediaController(this, token).playbackState?.state
+                state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING
+            }.getOrDefault(item.isMediaPlaying)
+        }
+        return item.isMediaPlaying
+    }
+
+    private fun buildMediaButton(
+        glyph: MediaGlyph,
+        label: String,
+        sizePx: Int,
+        isCenter: Boolean,
+        marginStartPx: Int,
+        onClick: () -> Unit,
+    ): FrameLayout {
+        val iconColor = Color.parseColor("#FFFFFF")
+        val bgColor = if (isCenter) Color.parseColor("#2EA067") else Color.parseColor("#121215")
+        return FrameLayout(this).apply {
+            contentDescription = label
+            isClickable = true
+            isFocusable = false
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(bgColor)
+                if (!isCenter) setStroke(dp(1), Color.parseColor("#2A2A30"))
+            }
+            layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
+                if (marginStartPx > 0) marginStart = marginStartPx
+            }
+            val iconView = ImageView(this@DynamicIslandOverlayService).apply {
+                setImageDrawable(MediaGlyphDrawable(glyph, iconColor))
+                layoutParams = FrameLayout.LayoutParams(
+                    if (isCenter) dp(22) else dp(20),
+                    if (isCenter) dp(22) else dp(20),
+                    Gravity.CENTER,
+                )
+            }
+            addView(iconView)
+            setOnClickListener { onClick() }
+        }
+    }
+
     private fun rebuildActionButtons(item: SpotPayload, cfg: SpotConfig, btnHeightPx: Int) {
         val row = expandedActionsRow ?: return
         if (!cfg.showBackgroundActions) {
@@ -893,6 +983,76 @@ class DynamicIslandOverlayService : AccessibilityService() {
             return
         }
         row.visibility = View.VISIBLE
+
+        val isPreview = item.key.startsWith("preview-")
+        val useMediaIcons = item.isMedia
+        if (useMediaIcons) {
+            val isPlaying = resolveMediaPlaying(item)
+            val centerGlyph = if (isPlaying) MediaGlyph.PAUSE else MediaGlyph.PLAY
+            val signature = "media|${item.key}|$isPlaying|$btnHeightPx|${item.mediaToken != null}|${item.actions.size}"
+            if (signature == lastActionsSignature && row.childCount == 3) {
+                return
+            }
+            lastActionsSignature = signature
+            row.removeAllViews()
+            row.gravity = Gravity.CENTER
+
+            val sideSize = maxOf(btnHeightPx + dp(2), dp(42))
+            val centerSize = maxOf(btnHeightPx + dp(6), dp(46))
+            val token = item.mediaToken
+
+            // Fallback PendingIntents in case an app lacks MediaSession.Token
+            val prevAction = item.actions.firstOrNull {
+                val l = it.title.lowercase()
+                l.contains("prev") || l.contains("이전") || l.contains("rewind") || l.contains("되감")
+            } ?: item.actions.getOrNull(0)
+            val toggleAction = item.actions.firstOrNull {
+                val l = it.title.lowercase()
+                l.contains("pause") || l.contains("play") || l.contains("resume") ||
+                    l.contains("일시") || l.contains("재생") || l.contains("정지") || l.contains("멈")
+            } ?: if (item.actions.size == 3) item.actions.getOrNull(1) else null
+            val nextAction = item.actions.firstOrNull {
+                val l = it.title.lowercase()
+                l.contains("next") || l.contains("다음") || l.contains("skip") || l.contains("forward")
+            } ?: item.actions.lastOrNull()
+
+            // ALWAYS render all 3 buttons: Previous (|<), Play/Pause (▶/||), Next (>|)
+            row.addView(buildMediaButton(MediaGlyph.PREV, "이전 곡", sideSize, false, 0) {
+                when {
+                    token != null -> runCatching { MediaController(this, token).transportControls.skipToPrevious() }
+                    prevAction?.intent != null -> sendPendingIntent(prevAction.intent)
+                    !isPreview -> openActiveNotification()
+                }
+            })
+            row.addView(buildMediaButton(centerGlyph, if (isPlaying) "일시정지" else "재생", centerSize, true, dp(18)) {
+                val nextPlaying = !isPlaying
+                if (isPreview) {
+                    previewMusicPlaying = nextPlaying
+                } else {
+                    optimisticMediaKey = item.key
+                    optimisticMediaPlaying = nextPlaying
+                    optimisticMediaUntilMs = System.currentTimeMillis() + 900L
+                    when {
+                        token != null -> runCatching {
+                            val tc = MediaController(this, token).transportControls
+                            if (isPlaying) tc.pause() else tc.play()
+                        }
+                        toggleAction?.intent != null -> sendPendingIntent(toggleAction.intent)
+                        else -> openActiveNotification()
+                    }
+                }
+                lastActionsSignature = null
+                refreshOverlay(animate = false)
+            })
+            row.addView(buildMediaButton(MediaGlyph.NEXT, "다음 곡", sideSize, false, dp(18)) {
+                when {
+                    token != null -> runCatching { MediaController(this, token).transportControls.skipToNext() }
+                    nextAction?.intent != null -> sendPendingIntent(nextAction.intent)
+                    !isPreview -> openActiveNotification()
+                }
+            })
+            return
+        }
 
         val buttonsToShow = if (item.actions.isNotEmpty()) {
             item.actions.take(3)
@@ -903,63 +1063,12 @@ class DynamicIslandOverlayService : AccessibilityService() {
             )
         }
 
-        val isPreview = item.key.startsWith("preview-")
-        val useMediaIcons = item.isMedia && item.actions.isNotEmpty()
-        val signature = "${item.key}|$useMediaIcons|$previewMusicPlaying|$btnHeightPx|${buttonsToShow.joinToString(",") { "${it.title}:${System.identityHashCode(it.intent)}" }}"
+        val signature = "${item.key}|false|$btnHeightPx|${buttonsToShow.joinToString(",") { "${it.title}:${System.identityHashCode(it.intent)}" }}"
         if (signature == lastActionsSignature && row.childCount == buttonsToShow.size) {
             return
         }
         lastActionsSignature = signature
         row.removeAllViews()
-
-        if (useMediaIcons) {
-            // Flat circular vector playback controls (|<, ▶/||, >|) instead of text labels!
-            row.gravity = Gravity.CENTER
-            buttonsToShow.forEachIndexed { idx, action ->
-                val glyph = resolveMediaGlyph(action.title, idx, buttonsToShow.size, isPreview)
-                val isCenter = glyph == MediaGlyph.PLAY || glyph == MediaGlyph.PAUSE
-                val sizePx = if (isCenter) maxOf(btnHeightPx + dp(6), dp(46)) else maxOf(btnHeightPx + dp(2), dp(42))
-                val iconColor = if (isCenter) Color.parseColor("#FFFFFF") else Color.parseColor("#FFFFFF")
-                val bgColor = if (isCenter) Color.parseColor("#2EA067") else Color.parseColor("#121215")
-
-                val btn = FrameLayout(this).apply {
-                    contentDescription = action.title
-                    isClickable = true
-                    isFocusable = false
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(bgColor)
-                        if (!isCenter) setStroke(dp(1), Color.parseColor("#2A2A30"))
-                    }
-                    layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
-                        if (idx > 0) marginStart = dp(18)
-                    }
-                    val iconView = ImageView(this@DynamicIslandOverlayService).apply {
-                        setImageDrawable(MediaGlyphDrawable(glyph, iconColor))
-                        layoutParams = FrameLayout.LayoutParams(
-                            if (isCenter) dp(22) else dp(20),
-                            if (isCenter) dp(22) else dp(20),
-                            Gravity.CENTER,
-                        )
-                    }
-                    addView(iconView)
-                    setOnClickListener {
-                        if (action.intent != null) {
-                            sendPendingIntent(action.intent)
-                            // Keep expanded music card open so user can skip/toggle effortlessly
-                        } else if (isPreview && isCenter) {
-                            previewMusicPlaying = !previewMusicPlaying
-                            lastActionsSignature = null
-                            refreshOverlay(animate = false)
-                        } else if (!isPreview) {
-                            openActiveNotification()
-                        }
-                    }
-                }
-                row.addView(btn)
-            }
-            return
-        }
 
         row.gravity = Gravity.CENTER_VERTICAL
         buttonsToShow.forEachIndexed { idx, action ->
@@ -1090,45 +1199,52 @@ class DynamicIslandOverlayService : AccessibilityService() {
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
+    /** Single ValueAnimator updating width+height once per frame to prevent layout thrashing */
     private fun animatePillSize(targetW: Int, targetH: Int, fast: Boolean) {
         val pill = mainPill ?: return
         morphAnimator?.cancel()
 
-        val duration = if (fast) 140L else 280L
-        val wAnim = ValueAnimator.ofInt(currentW, targetW).apply {
-            addUpdateListener { va ->
-                currentW = va.animatedValue as Int
-                val lp = pill.layoutParams as LinearLayout.LayoutParams
-                lp.width = currentW
-                pill.layoutParams = lp
-            }
-        }
-        val hAnim = ValueAnimator.ofInt(currentH, targetH).apply {
-            addUpdateListener { va ->
-                currentH = va.animatedValue as Int
-                val lp = pill.layoutParams as LinearLayout.LayoutParams
-                lp.height = currentH
-                pill.layoutParams = lp
-            }
-        }
+        val startW = currentW
+        val startH = currentH
+        if (startW == targetW && startH == targetH) return
 
-        morphAnimator = AnimatorSet().apply {
-            playTogether(wAnim, hAnim)
+        val duration = if (fast) 130L else 220L
+        morphAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             this.duration = duration
-            interpolator = if (expanded) OvershootInterpolator(0.95f) else DecelerateInterpolator()
+            interpolator = if (expanded) OvershootInterpolator(0.75f) else DecelerateInterpolator()
+            addUpdateListener { va ->
+                val t = va.animatedValue as Float
+                val newW = (startW + (targetW - startW) * t).roundToInt()
+                val newH = (startH + (targetH - startH) * t).roundToInt()
+                if (newW != currentW || newH != currentH) {
+                    currentW = newW
+                    currentH = newH
+                    val lp = pill.layoutParams as LinearLayout.LayoutParams
+                    lp.width = newW
+                    lp.height = newH
+                    pill.layoutParams = lp
+                }
+            }
             start()
         }
     }
 
+    /** GPU-only scaleY equalizer (zero requestLayout passes while music plays) */
     private fun startEqAnimation() {
         if (eqAnimator != null) return
         val cfg = SpotPrefs.load(this)
-        val intervalMs = if (isEcoBatteryMode(cfg)) 420L else 160L
+        val intervalMs = if (isEcoBatteryMode(cfg)) 420L else 180L
         val runner = object : Runnable {
             override fun run() {
                 eqBars.forEach { bar ->
-                    val h = dp(4 + (Math.random() * 10).roundToInt())
-                    bar.layoutParams = (bar.layoutParams as LinearLayout.LayoutParams).apply { height = h }
+                    if (bar.height > 0) {
+                        bar.pivotY = bar.height.toFloat()
+                    }
+                    val targetScale = 0.28f + (Math.random().toFloat() * 0.72f)
+                    bar.animate()
+                        .scaleY(targetScale)
+                        .setDuration(intervalMs)
+                        .start()
                 }
                 mainHandler.postDelayed(this, intervalMs)
             }
@@ -1137,9 +1253,16 @@ class DynamicIslandOverlayService : AccessibilityService() {
         mainHandler.post(runner)
     }
 
-    private fun stopEqAnimation() {
+    private fun stopEqAnimation(resetLow: Boolean = false) {
         eqAnimator?.let { mainHandler.removeCallbacks(it) }
         eqAnimator = null
+        if (resetLow) {
+            eqBars.forEach { bar ->
+                bar.animate().cancel()
+                if (bar.height > 0) bar.pivotY = bar.height.toFloat()
+                bar.scaleY = 0.35f
+            }
+        }
     }
 
     private fun setEqColor(color: Int) {
