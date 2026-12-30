@@ -5,11 +5,10 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.spotopen.s23.R
-import com.spotopen.s23.data.SamsungDedupHelper
 import com.spotopen.s23.data.SpotPrefs
 
 /**
- * 상단 빠른 설정 패널(Quick Settings) 원탭 SpotOpen 켜기/끄기 타일 (#1)
+ * 상단 빠른 설정 패널(Quick Settings) SpotOpen 켜기/끄기 타일
  */
 class SpotToggleTileService : TileService() {
 
@@ -22,7 +21,6 @@ class SpotToggleTileService : TileService() {
         super.onClick()
         val nextEnabled = !SpotPrefs.load(this).enabled
         SpotPrefs.saveBoolean(this, "enabled", nextEnabled)
-        SamsungDedupHelper.syncOnSpotToggle(this, nextEnabled)
         DynamicIslandOverlayService.instance?.refreshOverlay(false)
         syncTile()
     }
