@@ -64,8 +64,9 @@ data class SpotConfig(
     val followSystemPowerSave: Boolean = true,
 
     // 신규 기능 (#2 빈 노치 숏컷, #3 햅틱, #4 야간·집중 프로필, #5 VIP 키워드, #6 잠금화면 보안, #7 내비·배달 진행률, #8 앱별 강조색)
-    val idleDoubleTapAction: String = "camera", // "none" | "torch" | "sound_toggle" | "camera" | "preview"
-    val idleLongPressAction: String = "torch",  // "none" | "torch" | "sound_toggle" | "camera" | "preview"
+    val idleDoubleTapAction: String = "camera", // "none" | "recent_missed" | "torch" | "sound_toggle" | "camera" | "preview"
+    val idleLongPressAction: String = "torch",  // "none" | "recent_missed" | "torch" | "sound_toggle" | "camera" | "preview"
+    val idleSwipeDownAction: String = "recent_missed", // "none" | "recent_missed" | "torch" | "sound_toggle" | "camera" | "preview"
     val hapticEnabled: Boolean = true,
     val hapticStrength: String = "strong",      // "light" | "medium" | "strong"
     val scheduleEnabled: Boolean = false,
@@ -145,6 +146,7 @@ object SpotPrefs {
             followSystemPowerSave = sp.getBoolean("follow_system_power_save", base.followSystemPowerSave),
             idleDoubleTapAction = sp.getString("idle_double_tap_action", base.idleDoubleTapAction) ?: base.idleDoubleTapAction,
             idleLongPressAction = sp.getString("idle_long_press_action", base.idleLongPressAction) ?: base.idleLongPressAction,
+            idleSwipeDownAction = sp.getString("idle_swipe_down_action", base.idleSwipeDownAction) ?: base.idleSwipeDownAction,
             hapticEnabled = sp.getBoolean("haptic_enabled", base.hapticEnabled),
             hapticStrength = sp.getString("haptic_strength", base.hapticStrength) ?: base.hapticStrength,
             scheduleEnabled = sp.getBoolean("schedule_enabled", base.scheduleEnabled),
@@ -312,6 +314,7 @@ object SpotPrefs {
             put("follow_system_power_save", cfg.followSystemPowerSave)
             put("idle_double_tap_action", cfg.idleDoubleTapAction)
             put("idle_long_press_action", cfg.idleLongPressAction)
+            put("idle_swipe_down_action", cfg.idleSwipeDownAction)
             put("haptic_enabled", cfg.hapticEnabled)
             put("haptic_strength", cfg.hapticStrength)
             put("schedule_enabled", cfg.scheduleEnabled)
@@ -375,7 +378,7 @@ object SpotPrefs {
             }
             val strKeys = listOf(
                 "color_mode", "swipe_action", "long_press_action",
-                "idle_double_tap_action", "idle_long_press_action",
+                "idle_double_tap_action", "idle_long_press_action", "idle_swipe_down_action",
                 "haptic_strength", "vip_keywords", "lockscreen_mode",
                 "app_language",
             )

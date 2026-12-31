@@ -766,6 +766,7 @@ class MainActivity : AppCompatActivity() {
         val idleBlock = createFocusBlock()
         val idleOptions = listOf(
             "none" to tr("없음", "None"),
+            "recent_missed" to tr("놓친 알림", "Missed"),
             "torch" to tr("손전등", "Torch"),
             "sound_toggle" to tr("진동전환", "Sound"),
             "camera" to tr("카메라", "Camera"),
@@ -779,6 +780,12 @@ class MainActivity : AppCompatActivity() {
         addDivider(idleBlock)
         addChoiceRow(idleBlock, tr("길게 누르기", "Long Press"), idleOptions, cfg.idleLongPressAction) { picked ->
             SpotPrefs.saveString(this, "idle_long_press_action", picked)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+            renderTabs()
+        }
+        addDivider(idleBlock)
+        addChoiceRow(idleBlock, tr("아래로 스와이프", "Swipe Down"), idleOptions, cfg.idleSwipeDownAction) { picked ->
+            SpotPrefs.saveString(this, "idle_swipe_down_action", picked)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
             renderTabs()
         }
@@ -1743,30 +1750,36 @@ class MainActivity : AppCompatActivity() {
             setTextColor(textPrimary)
             setPadding(0, 0, 0, dp(10))
         })
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
         val textSp = if (options.size >= 5) 11.5f else 12.5f
-        options.forEachIndexed { idx, (value, title) ->
-            val active = value == selectedValue
-            val chip = TextView(this).apply {
-                text = title
-                gravity = Gravity.CENTER
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp)
-                typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-                setTextColor(if (active) activeChipText else textSecondary)
-                setPadding(dp(4), dp(9), dp(4), dp(9))
-                background = tonalShape(if (active) activeChipBgHex else surfaceNestedHex, 6)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx > 0) marginStart = dp(6)
+        val rows = if (options.size > 5) options.chunked(3) else listOf(options)
+        rows.forEachIndexed { rowIdx, rowOptions ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                if (rowIdx > 0) {
+                    setPadding(0, dp(6), 0, 0)
                 }
-                setOnClickListener { onSelect(value) }
             }
-            row.addView(chip)
+            rowOptions.forEachIndexed { idx, (value, title) ->
+                val active = value == selectedValue
+                val chip = TextView(this).apply {
+                    text = title
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp)
+                    typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    setTextColor(if (active) activeChipText else textSecondary)
+                    setPadding(dp(4), dp(9), dp(4), dp(9))
+                    background = tonalShape(if (active) activeChipBgHex else surfaceNestedHex, 6)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (idx > 0) marginStart = dp(6)
+                    }
+                    setOnClickListener { onSelect(value) }
+                }
+                row.addView(chip)
+            }
+            box.addView(row)
         }
-        box.addView(row)
         parent.addView(box)
     }
 
@@ -2125,7 +2138,7 @@ class MainActivity : AppCompatActivity() {
                 addGuideRow(
                     gestureBlock,
                     tr("빈 노치 숏컷", "Idle Notch Shortcuts"),
-                    tr("알림이 없을 때도 더블탭(카메라)·길게 누르기(손전등)를 바로 켭니다.", "Even when idle, double-tap for Camera or long-press for Flashlight."),
+                    tr("알림이 없을 때도 더블탭(카메라)·길게 누르기(손전등)·아래로 스와이프(놓친 알림)를 바로 실행합니다.", "Even when idle, double-tap for Camera, long-press for Flashlight, or swipe down for Missed alerts."),
                 )
                 guideBodyContainer.addView(gestureBlock)
             }
@@ -2495,8 +2508,8 @@ class MainActivity : AppCompatActivity() {
                 tourTagText.text = tr("4. 제스처 · 빈 노치 숏컷", "4. Gestures & Shortcuts")
                 tourTitleText.text = tr("알림 없을 때도 빠른 실행", "Instant Actions Even When Idle")
                 tourDescText.text = tr(
-                    "빈 노치를 더블탭하면 카메라, 길게 누르면 손전등이 켜집니다. 알림이 있을 때 길게 누르면 해당 앱 알림을 1시간 동안 숨깁니다.",
-                    "Double-tap the idle cutout to launch Camera, or long-press for Flashlight. Long-pressing an alert mutes that app for 1 hour.",
+                    "빈 노치를 아래로 스와이프하면 놓친 알림을 다시 볼 수 있고, 더블탭(카메라)·길게 누르기(손전등)도 바로 실행됩니다. 알림을 길게 누르면 1시간 숨깁니다.",
+                    "Swipe down on the idle cutout to view missed notifications, double-tap for Camera, or long-press for Flashlight. Long-press an alert to mute it for 1h.",
                 )
                 tourPreviewBtn.text = tr("손전등 상태 미리보기", "Preview Flashlight Alert")
                 tourPreviewBtn.setOnClickListener { triggerTourPreview("flashlight") }

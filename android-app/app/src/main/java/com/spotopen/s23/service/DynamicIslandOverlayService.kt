@@ -148,6 +148,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
     private var touchStartY = 0f
     private var downTime = 0L
     private var lastIdleTapMs = 0L
+    private var missedHistoryIndex = 0
 
     private fun tr(ko: String, en: String): String = SpotStrings.t(this, ko, en)
 
@@ -373,8 +374,86 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 triggerHaptic(cfg)
                 previewSample("message")
             }
+            "recent_missed" -> {
+                triggerHaptic(cfg)
+                openMissedHistoryPopup(0)
+            }
             else -> Unit
         }
+    }
+
+    private fun loadAppIconBitmap(pkg: String, fallbackLabel: String, accentColor: Int): Bitmap {
+        val drawable = runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull()
+        if (drawable != null) {
+            val size = 96
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            drawable.setBounds(0, 0, size, size)
+            drawable.draw(canvas)
+            return bmp
+        }
+        val hex = String.format("#%06X", 0xFFFFFF and accentColor)
+        val initial = fallbackLabel.trim().take(1).ifEmpty { "!" }
+        return createCircleBadgeBitmap(hex, initial)
+    }
+
+    private fun openMissedHistoryPopup(index: Int = 0) {
+        val cfg = SpotPrefs.load(this)
+        if (isDeviceLocked() && cfg.lockscreenMode != "normal") {
+            Toast.makeText(
+                this,
+                tr("잠금 해제 후 놓친 알림을 확인할 수 있습니다", "Unlock to view missed notifications"),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        val entries = SpotHistoryStore.load(this)
+        if (entries.isEmpty()) {
+            Toast.makeText(
+                this,
+                tr("놓친 알림 기록이 없습니다", "No missed notifications yet"),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        val safeIdx = ((index % entries.size) + entries.size) % entries.size
+        missedHistoryIndex = safeIdx
+        val entry = entries[safeIdx]
+        val nextIdx = (safeIdx + 1) % entries.size
+        val actions = if (entries.size > 1) {
+            listOf(
+                SpotAction(tr("다음 (${nextIdx + 1}/${entries.size})", "Next (${nextIdx + 1}/${entries.size})"), null),
+                SpotAction(tr("열기", "Open"), null),
+                SpotAction(tr("닫기", "Close"), null),
+            )
+        } else {
+            listOf(
+                SpotAction(tr("열기", "Open"), null),
+                SpotAction(tr("닫기", "Close"), null),
+            )
+        }
+        cancelAutoCollapse()
+        pushNotification(
+            SpotPayload(
+                key = "missed-history",
+                packageName = entry.packageName,
+                appName = entry.appName,
+                title = entry.title.ifBlank { entry.appName },
+                text = entry.text.ifBlank { tr("내용 없음", "No message body") },
+                timeLabel = "${tr("놓친 알림", "Missed")} ${safeIdx + 1}/${entries.size} · ${entry.timeLabel}",
+                isSensitive = false,
+                isMedia = false,
+                isTimer = false,
+                isCall = false,
+                largeIcon = null,
+                appIcon = loadAppIconBitmap(entry.packageName, entry.appName, entry.accentColor),
+                contentIntent = null,
+                actions = actions,
+                accentColor = entry.accentColor,
+                isClearable = true,
+                silentUpdate = false,
+            ),
+        )
     }
 
     fun hasNotificationMediaForPackage(pkg: String): Boolean {
@@ -464,7 +543,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
             val powerSaving = SpotPrefs.isBatterySaverActive(this, cfg)
             val lockedRestricted = isDeviceLocked() && cfg.lockscreenMode != "normal"
             val wantAutoExpand = !insertedBehindPinnedAudio && !lockedRestricted && (
-                (cfg.vipAutoExpand && payload.isVip) ||
+                payload.key.startsWith("missed-") ||
+                    (cfg.vipAutoExpand && payload.isVip) ||
                     (cfg.autoExpandMessages && !payload.isMedia && !payload.isTimer && !payload.isFlashlight && !payload.isHotspot)
                 )
             // Do not re-bounce or restart morph animation when an existing media/timer notification updates or battery saver is active
@@ -479,7 +559,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
             } else if (!payload.silentUpdate && !isSameActiveItem && wantAutoExpand) {
                 expanded = true
                 cancelAutoCollapse()
-            } else if (expanded && !payload.silentUpdate && !isSameActiveItem) {
+            } else if (expanded && ((!payload.silentUpdate && !isSameActiveItem) || payload.key.startsWith("missed-"))) {
                 cancelAutoCollapse()
             }
             refreshOverlay(animate = shouldAnimate)
@@ -490,7 +570,13 @@ class DynamicIslandOverlayService : AccessibilityService() {
         val resolvedReason = reason ?: tr("닫음", "Dismissed")
         mainHandler.post {
             val removed = queue.firstOrNull { it.key == key }
-            if (removed != null && recordHistory && !removed.key.startsWith("preview-") && !removed.isFlashlight && !removed.isSensitive) {
+            if (removed != null &&
+                recordHistory &&
+                !removed.key.startsWith("preview-") &&
+                !removed.key.startsWith("missed-") &&
+                !removed.isFlashlight &&
+                !removed.isSensitive
+            ) {
                 SpotHistoryStore.record(
                     this,
                     SpotHistoryEntry(
@@ -1016,16 +1102,21 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     val lockedIconOnly = isDeviceLocked() && curCfg.lockscreenMode == "icon_only"
                     when {
                         queue.isEmpty() -> {
-                            if (abs(dx) < dp(12) && abs(dy) < dp(12)) {
-                                if (dt > 450L && curCfg.idleLongPressAction != "none") {
-                                    runIdleShortcut(curCfg.idleLongPressAction, curCfg)
-                                } else {
-                                    val now = System.currentTimeMillis()
-                                    if (curCfg.idleDoubleTapAction != "none" && now - lastIdleTapMs < 320L) {
-                                        lastIdleTapMs = 0L
-                                        runIdleShortcut(curCfg.idleDoubleTapAction, curCfg)
+                            when {
+                                dy > dp(18) && abs(dy) > abs(dx) && curCfg.idleSwipeDownAction != "none" -> {
+                                    runIdleShortcut(curCfg.idleSwipeDownAction, curCfg)
+                                }
+                                abs(dx) < dp(12) && abs(dy) < dp(12) -> {
+                                    if (dt > 450L && curCfg.idleLongPressAction != "none") {
+                                        runIdleShortcut(curCfg.idleLongPressAction, curCfg)
                                     } else {
-                                        lastIdleTapMs = now
+                                        val now = System.currentTimeMillis()
+                                        if (curCfg.idleDoubleTapAction != "none" && now - lastIdleTapMs < 320L) {
+                                            lastIdleTapMs = 0L
+                                            runIdleShortcut(curCfg.idleDoubleTapAction, curCfg)
+                                        } else {
+                                            lastIdleTapMs = now
+                                        }
                                     }
                                 }
                             }
@@ -1038,6 +1129,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
                             triggerHaptic(curCfg)
                             closeReplyBox(refresh = false)
                             expanded = false
+                            if (queue.firstOrNull()?.key?.startsWith("missed-") == true) {
+                                queue.removeAll { it.key.startsWith("missed-") }
+                                lastActionsSignature = null
+                            }
                             refreshOverlay(animate = true)
                         }
                         dy > dp(22) && !expanded -> {
@@ -1155,11 +1250,15 @@ class DynamicIslandOverlayService : AccessibilityService() {
             "collapse" -> {
                 closeReplyBox(refresh = false)
                 expanded = false
+                if (item.key.startsWith("missed-")) {
+                    queue.removeAll { it.key.startsWith("missed-") }
+                    lastActionsSignature = null
+                }
                 refreshOverlay(animate = true)
             }
             "open" -> openActiveNotification()
             "mute_1h" -> {
-                if (!item.key.startsWith("preview-") && !item.isFlashlight) {
+                if (!item.key.startsWith("preview-") && !item.key.startsWith("missed-") && !item.isFlashlight) {
                     SpotPrefs.mutePackageForMs(this, item.packageName, 3_600_000L)
                     Toast.makeText(
                         this,
@@ -1273,7 +1372,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 }
             }
         }
-        if (!item.key.startsWith("preview-") && !item.isSensitive) {
+        if (!item.key.startsWith("preview-") && !item.key.startsWith("missed-") && !item.isSensitive) {
             SpotHistoryStore.record(
                 this,
                 SpotHistoryEntry(
@@ -1292,7 +1391,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         // 리디렉션 후 알림 제거 (오버레이 큐 + 제거 가능한 일반 알림은 상태바에서도 제거)
         queue.removeAll { it.key == item.key }
         lastActionsSignature = null
-        if (!item.isMedia && !item.isTimer && !item.isCall && !item.isRecording && !item.isHotspot && item.isClearable) {
+        if (!item.key.startsWith("missed-") && !item.isMedia && !item.isTimer && !item.isCall && !item.isRecording && !item.isHotspot && item.isClearable) {
             runCatching { SpotNotificationListener.instance?.cancelNotification(item.key) }
         }
         expanded = false
@@ -1310,6 +1409,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
             autoCollapseTask = null
             if (expanded && !replyOpen) {
                 expanded = false
+                if (queue.firstOrNull()?.key?.startsWith("missed-") == true) {
+                    queue.removeAll { it.key.startsWith("missed-") }
+                    lastActionsSignature = null
+                }
                 refreshOverlay(animate = true)
             }
         }
@@ -1421,7 +1524,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         val shouldHide = !cfg.enabled ||
             lockedHide ||
             (cfg.labAutoHideLandscape && isLandscape) ||
-            (cfg.hideWhenAppOpen && item != null && item.packageName == activePackage && item.packageName != packageName) ||
+            (cfg.hideWhenAppOpen && item != null && item.packageName == activePackage && item.packageName != packageName && !item.key.startsWith("missed-")) ||
             (item == null && (!cfg.alwaysShowCutout || powerSaving))
         val wasVisible = wrapper.visibility == View.VISIBLE
         if (shouldHide) {
@@ -1478,7 +1581,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
             return
         }
 
-        if (cfg.hideWhenAppOpen && item != null && item.packageName == activePackage && item.packageName != packageName) {
+        if (cfg.hideWhenAppOpen && item != null && item.packageName == activePackage && item.packageName != packageName && !item.key.startsWith("missed-")) {
             stopEqAnimation()
             stopChronometer()
             wrapper.visibility = View.GONE
@@ -1507,7 +1610,9 @@ class DynamicIslandOverlayService : AccessibilityService() {
         if (!replyOpen) {
             flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         }
-        val hasIdleShortcut = cfg.idleDoubleTapAction != "none" || cfg.idleLongPressAction != "none"
+        val hasIdleShortcut = cfg.idleDoubleTapAction != "none" ||
+            cfg.idleLongPressAction != "none" ||
+            cfg.idleSwipeDownAction != "none"
         if (cfg.labPassThroughIdle && item == null && !hasIdleShortcut) {
             flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
@@ -1745,7 +1850,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
 
         if (expanded && !replyOpen && cfg.labAutoCollapseSec > 0 && item != null) {
             if (autoCollapseTask == null) {
-                val collapseSec = if (powerSaving) minOf(cfg.labAutoCollapseSec, 3) else cfg.labAutoCollapseSec
+                val baseSec = if (item.key.startsWith("missed-")) maxOf(cfg.labAutoCollapseSec, 8) else cfg.labAutoCollapseSec
+                val collapseSec = if (powerSaving) minOf(baseSec, 3) else baseSec
                 scheduleAutoCollapse(collapseSec * 1000L)
             }
         } else {
@@ -1946,6 +2052,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
             val isTurnOffTorch = item.isFlashlight &&
                 (labelLower == "끄기" || labelLower == "turn off" || labelLower == "off")
             val isPrimary = idx == buttonsToShow.lastIndex && !isDismissLabel
+            val isMissedCycleBtn = item.key == "missed-history" &&
+                (labelLower.startsWith("다음") || labelLower.startsWith("next"))
             val btn = TextView(this).apply {
                 text = if (isReplyLabel && replyOpen) tr("취소", "Cancel") else action.title
                 setTextColor(Color.parseColor("#FFFFFF"))
@@ -1978,6 +2086,9 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 setOnClickListener {
                     triggerHaptic()
                     when {
+                        isMissedCycleBtn -> {
+                            openMissedHistoryPopup(missedHistoryIndex + 1)
+                        }
                         isTurnOffTorch -> {
                             if (isPreview) removeNotification(item.key, recordHistory = false)
                             else turnOffFlashlight()
