@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
@@ -30,6 +32,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.LruCache
 import com.spotopen.s23.data.SpotPrefs
+import com.spotopen.s23.data.SpotStrings
 
 data class SpotAction(
     val title: String,
@@ -245,13 +248,13 @@ class SpotNotificationListener : NotificationListenerService() {
             ?: appName
         val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?.takeIf { it.isNotBlank() }
-            ?: "오디오 · PIP 재생 중"
+            ?: SpotStrings.t(this, "오디오 · PIP 재생 중", "Audio · PIP playing")
         val art = runCatching {
             meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
         }.getOrNull()
         val customAccent = cfg.appAccentColors[pkg]?.let {
-            runCatching { android.graphics.Color.parseColor(it) }.getOrNull()
+            runCatching { Color.parseColor(it) }.getOrNull()
         }
 
         overlay.pushNotification(
@@ -261,7 +264,7 @@ class SpotNotificationListener : NotificationListenerService() {
                 appName = appName,
                 title = title,
                 text = artist,
-                timeLabel = "재생 중",
+                timeLabel = SpotStrings.t(this, "재생 중", "Playing"),
                 isSensitive = false,
                 isMedia = true,
                 isTimer = false,
@@ -269,7 +272,11 @@ class SpotNotificationListener : NotificationListenerService() {
                 largeIcon = art,
                 appIcon = appIconBitmap,
                 contentIntent = runCatching { controller.sessionActivity }.getOrNull(),
-                actions = listOf(SpotAction("이전", null), SpotAction("일시정지", null), SpotAction("다음", null)),
+                actions = listOf(
+                    SpotAction(SpotStrings.t(this, "이전", "Prev"), null),
+                    SpotAction(SpotStrings.t(this, "일시정지", "Pause"), null),
+                    SpotAction(SpotStrings.t(this, "다음", "Next"), null),
+                ),
                 accentColor = customAccent ?: 0xFF2EA067.toInt(),
                 isClearable = true,
                 silentUpdate = true,
@@ -286,12 +293,18 @@ class SpotNotificationListener : NotificationListenerService() {
             clearFallbackAudioImmediately()
             return
         }
+        // Do not trigger audio fallback from SpotOpen's own open/close transitions or guide video
+        if (overlay.isSelfPackageForegroundOrRecent()) {
+            clearFallbackAudioImmediately()
+            return
+        }
 
+        val isMusicActiveNow = runCatching { audioManager?.isMusicActive }.getOrDefault(false) == true
         val hasMediaUsagePlaying = configs?.any { config ->
             val usage = runCatching { config.audioAttributes?.usage }.getOrNull()
             usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME
         } == true
-        val musicActive = hasMediaUsagePlaying || (runCatching { audioManager?.isMusicActive }.getOrDefault(false) == true)
+        val musicActive = isMusicActiveNow && (hasMediaUsagePlaying || configs.isNullOrEmpty())
 
         if (musicActive) {
             clearAudioFallbackTask?.let { mainHandler.removeCallbacks(it) }
@@ -306,24 +319,37 @@ class SpotNotificationListener : NotificationListenerService() {
             }
             if (!fallbackAudioActive || !overlay.hasFallbackAudio()) {
                 fallbackAudioActive = true
+                val fgPkg = overlay.currentForegroundPackage()?.takeIf { it != packageName }
+                val fgAppName = fgPkg?.let { p ->
+                    appNameCache.get(p) ?: runCatching {
+                        packageManager.getApplicationLabel(packageManager.getApplicationInfo(p, 0)).toString()
+                    }.getOrNull()?.also { appNameCache.put(p, it) }
+                } ?: SpotStrings.t(this, "오디오 재생 중", "Audio Playing")
+                val fgIcon = fgPkg?.let { p ->
+                    appIconCache.get(p) ?: runCatching {
+                        drawableToBitmap(packageManager.getApplicationIcon(p), 96)
+                    }.getOrNull()?.also { appIconCache.put(p, it) }
+                } ?: createMusicFallbackBitmap()
                 overlay.pushNotification(
                     SpotPayload(
                         key = "live-audio-playback",
-                        packageName = packageName,
-                        appName = "오디오 재생 중",
-                        title = "오디오 · PIP 재생 중",
-                        text = "다른 앱을 사용하는 동안 이퀄라이저를 고정합니다",
-                        timeLabel = "재생 중",
+                        packageName = fgPkg ?: "com.spotopen.audio.fallback",
+                        appName = fgAppName,
+                        title = SpotStrings.t(this, "오디오 · PIP 재생 중", "Audio · PIP playing"),
+                        text = SpotStrings.t(
+                            this,
+                            "다른 앱을 사용하는 동안 이퀄라이저를 고정합니다",
+                            "Equalizer stays pinned while using other apps",
+                        ),
+                        timeLabel = SpotStrings.t(this, "재생 중", "Playing"),
                         isSensitive = false,
                         isMedia = true,
                         isTimer = false,
                         isCall = false,
                         largeIcon = null,
-                        appIcon = appIconCache.get(packageName) ?: runCatching {
-                            drawableToBitmap(packageManager.getApplicationIcon(packageName), 96)
-                        }.getOrNull()?.also { appIconCache.put(packageName, it) },
+                        appIcon = fgIcon,
                         contentIntent = null,
-                        actions = listOf(SpotAction("닫기", null)),
+                        actions = listOf(SpotAction(SpotStrings.t(this, "닫기", "Close"), null)),
                         accentColor = 0xFF2EA067.toInt(),
                         isClearable = true,
                         silentUpdate = true,
@@ -471,7 +497,7 @@ class SpotNotificationListener : NotificationListenerService() {
 
         val shouldHide = (cfg.hideSensitiveContent || cfg.labStrictPrivacy) && sensitive
         val displayTitle = if (shouldHide) appName else rawTitle
-        val displayText = if (shouldHide) "민감한 콘텐츠 보호됨" else rawText
+        val displayText = if (shouldHide) SpotStrings.t(this, "민감한 콘텐츠 보호됨", "Sensitive content hidden") else rawText
 
         val appIconBitmap = appIconCache.get(pkg) ?: runCatching {
             drawableToBitmap(packageManager.getApplicationIcon(pkg), 96)
@@ -502,7 +528,8 @@ class SpotNotificationListener : NotificationListenerService() {
                 val ri = action.remoteInputs?.firstOrNull { input -> input.allowFreeFormInput }
                 val pi = action.actionIntent
                 if (ri != null && pi != null) {
-                    val label = action.title?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: "답장"
+                    val label = action.title?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: SpotStrings.t(this, "답장", "Reply")
                     SpotReplyAction(label, ri, pi)
                 } else {
                     null
@@ -701,6 +728,24 @@ class SpotNotificationListener : NotificationListenerService() {
             val drawable: Drawable? = icon?.loadDrawable(this)
             drawable?.let { drawableToBitmap(it, 128) }
         }.getOrNull()
+    }
+
+    private fun createMusicFallbackBitmap(): Bitmap {
+        val size = 96
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF2EA067.toInt()
+        }
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, bgPaint)
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            textSize = size * 0.50f
+        }
+        val y = (size / 2f) - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText("♪", size / 2f, y, textPaint)
+        return bmp
     }
 
     private fun drawableToBitmap(drawable: Drawable, sizePx: Int): Bitmap {

@@ -6,6 +6,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.spotopen.s23.R
 import com.spotopen.s23.data.SpotPrefs
+import com.spotopen.s23.data.SpotStrings
 
 /**
  * 상단 빠른 설정 패널(Quick Settings) SpotOpen 켜기/끄기 타일
@@ -32,9 +33,13 @@ class SpotToggleTileService : TileService() {
         tile.state = if (enabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.label = "SpotOpen"
-            tile.subtitle = if (enabled) "켜짐" else "꺼짐"
+            tile.subtitle = if (enabled) SpotStrings.t(this, "켜짐", "On") else SpotStrings.t(this, "꺼짐", "Off")
         } else {
-            tile.label = if (enabled) "SpotOpen 켜짐" else "SpotOpen 꺼짐"
+            tile.label = if (enabled) {
+                SpotStrings.t(this, "SpotOpen 켜짐", "SpotOpen On")
+            } else {
+                SpotStrings.t(this, "SpotOpen 꺼짐", "SpotOpen Off")
+            }
         }
         tile.updateTile()
     }

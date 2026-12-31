@@ -6,6 +6,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.spotopen.s23.R
 import com.spotopen.s23.data.SpotPrefs
+import com.spotopen.s23.data.SpotStrings
 
 /**
  * 상단 빠른 설정 패널(Quick Settings) 전체 배터리 절약 모드 타일 (#1)
@@ -32,10 +33,14 @@ class SpotSaverTileService : TileService() {
         tile.icon = Icon.createWithResource(this, R.drawable.ic_qs_spot_saver)
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.label = "Spot 절약"
-            tile.subtitle = if (active) "작동 중" else "꺼짐"
+            tile.label = SpotStrings.t(this, "Spot 절약", "Spot Saver")
+            tile.subtitle = if (active) SpotStrings.t(this, "작동 중", "Active") else SpotStrings.t(this, "꺼짐", "Off")
         } else {
-            tile.label = if (active) "Spot 절약 ON" else "Spot 절약 OFF"
+            tile.label = if (active) {
+                SpotStrings.t(this, "Spot 절약 ON", "Spot Saver On")
+            } else {
+                SpotStrings.t(this, "Spot 절약 OFF", "Spot Saver Off")
+            }
         }
         tile.updateTile()
     }

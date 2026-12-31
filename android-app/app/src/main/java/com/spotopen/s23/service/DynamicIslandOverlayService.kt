@@ -56,6 +56,7 @@ import com.spotopen.s23.data.SpotConfig
 import com.spotopen.s23.data.SpotHistoryEntry
 import com.spotopen.s23.data.SpotHistoryStore
 import com.spotopen.s23.data.SpotPrefs
+import com.spotopen.s23.data.SpotStrings
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -119,9 +120,12 @@ class DynamicIslandOverlayService : AccessibilityService() {
     // Live chronometer tick (#5: call/recording elapsed time, runs ONLY when active!)
     private var chronometerTask: Runnable? = null
 
+    private var closeHitAreaView: FrameLayout? = null
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val queue = mutableListOf<SpotPayload>()
     private var activePackage: String? = null
+    private var lastSelfForegroundMs: Long = 0L
     private var expanded = false
     private var morphAnimator: ValueAnimator? = null
     private var autoCollapseTask: Runnable? = null
@@ -145,6 +149,19 @@ class DynamicIslandOverlayService : AccessibilityService() {
     private var downTime = 0L
     private var lastIdleTapMs = 0L
 
+    private fun tr(ko: String, en: String): String = SpotStrings.t(this, ko, en)
+
+    fun markSelfAppTransition() {
+        lastSelfForegroundMs = System.currentTimeMillis()
+        SpotNotificationListener.instance?.syncActivePlaybackNow()
+    }
+
+    fun isSelfPackageForegroundOrRecent(): Boolean {
+        return activePackage == packageName || (System.currentTimeMillis() - lastSelfForegroundMs) < 1200L
+    }
+
+    fun currentForegroundPackage(): String? = activePackage
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -164,7 +181,12 @@ class DynamicIslandOverlayService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            activePackage = event.packageName?.toString()
+            val prevPkg = activePackage
+            val nextPkg = event.packageName?.toString()
+            activePackage = nextPkg
+            if (nextPkg == packageName || prevPkg == packageName) {
+                lastSelfForegroundMs = System.currentTimeMillis()
+            }
             updateVisibilityOnly()
             if (SpotPrefs.load(this).pinActiveAudioEq) {
                 SpotNotificationListener.instance?.syncActivePlaybackNow()
@@ -239,9 +261,9 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     SpotPayload(
                         key = "live-flashlight",
                         packageName = packageName,
-                        appName = "손전등",
-                        title = "손전등 켜짐",
-                        text = "탭하거나 끄기 버튼을 눌러 바로 끌 수 있습니다",
+                        appName = tr("손전등", "Flashlight"),
+                        title = tr("손전등 켜짐", "Flashlight On"),
+                        text = tr("탭하거나 끄기 버튼을 눌러 바로 끌 수 있습니다", "Tap or press Turn off to switch it off"),
                         timeLabel = "ON",
                         isSensitive = false,
                         isMedia = false,
@@ -250,7 +272,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                         largeIcon = null,
                         appIcon = createCircleBadgeBitmap("#E07A3A", "☀"),
                         contentIntent = null,
-                        actions = listOf(SpotAction("끄기", null)),
+                        actions = listOf(SpotAction(tr("끄기", "Turn off"), null)),
                         accentColor = 0xFFE07A3A.toInt(),
                         isClearable = true,
                         isFlashlight = true,
@@ -277,7 +299,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
     private fun toggleFlashlight() {
         val id = ensureTorchCameraId()
         if (id == null) {
-            Toast.makeText(this, "플래시를 사용할 수 없습니다", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("플래시를 사용할 수 없습니다", "Flashlight unavailable"), Toast.LENGTH_SHORT).show()
             return
         }
         val next = !torchEnabled
@@ -289,7 +311,11 @@ class DynamicIslandOverlayService : AccessibilityService() {
         if (ok) {
             torchEnabled = next
             if (!torchRegistered) {
-                Toast.makeText(this, if (next) "손전등 켜짐" else "손전등 꺼짐", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    if (next) tr("손전등 켜짐", "Flashlight on") else tr("손전등 꺼짐", "Flashlight off"),
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
     }
@@ -329,7 +355,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 if (changed) {
                     Toast.makeText(
                         this,
-                        if (nextMode == AudioManager.RINGER_MODE_NORMAL) "벨소리 모드" else "진동 모드",
+                        if (nextMode == AudioManager.RINGER_MODE_NORMAL) tr("벨소리 모드", "Sound mode") else tr("진동 모드", "Vibrate mode"),
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
@@ -460,7 +486,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
         }
     }
 
-    fun removeNotification(key: String, recordHistory: Boolean = true, reason: String = "닫음") {
+    fun removeNotification(key: String, recordHistory: Boolean = true, reason: String? = null) {
+        val resolvedReason = reason ?: tr("닫음", "Dismissed")
         mainHandler.post {
             val removed = queue.firstOrNull { it.key == key }
             if (removed != null && recordHistory && !removed.key.startsWith("preview-") && !removed.isFlashlight && !removed.isSensitive) {
@@ -474,7 +501,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                         timeLabel = removed.timeLabel,
                         timestamp = System.currentTimeMillis(),
                         accentColor = removed.accentColor,
-                        reason = reason,
+                        reason = resolvedReason,
                     ),
                 )
             }
@@ -497,7 +524,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 appName = "Spotify",
                 title = "Night Drive",
                 text = "Sora Kim · Late Transit",
-                timeLabel = "재생 중",
+                timeLabel = tr("재생 중", "Playing"),
                 isSensitive = false,
                 isMedia = true,
                 isTimer = false,
@@ -505,16 +532,20 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 largeIcon = null,
                 appIcon = createCircleBadgeBitmap("#2EA067", "♪"),
                 contentIntent = null,
-                actions = listOf(SpotAction("이전", null), SpotAction("일시정지", null), SpotAction("다음", null)),
+                actions = listOf(
+                    SpotAction(tr("이전", "Prev"), null),
+                    SpotAction(tr("일시정지", "Pause"), null),
+                    SpotAction(tr("다음", "Next"), null),
+                ),
                 accentColor = 0xFF2EA067.toInt(),
                 isClearable = true,
             )
             "timer" -> SpotPayload(
                 key = "preview-timer",
                 packageName = packageName,
-                appName = "시계",
-                title = "집중 타이머",
-                text = "남은 시간 12:40 · 탭하여 확인",
+                appName = tr("시계", "Clock"),
+                title = tr("집중 타이머", "Focus Timer"),
+                text = tr("남은 시간 12:40 · 탭하여 확인", "12:40 remaining · Tap to view"),
                 timeLabel = "12:40",
                 isSensitive = false,
                 isMedia = false,
@@ -523,16 +554,19 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 largeIcon = null,
                 appIcon = createCircleBadgeBitmap("#8B6BD6", "⏱"),
                 contentIntent = null,
-                actions = listOf(SpotAction("일시정지", null), SpotAction("종료", null)),
+                actions = listOf(
+                    SpotAction(tr("일시정지", "Pause"), null),
+                    SpotAction(tr("종료", "Stop"), null),
+                ),
                 accentColor = 0xFF8B6BD6.toInt(),
                 isClearable = true,
             )
             "call" -> SpotPayload(
                 key = "preview-call",
                 packageName = packageName,
-                appName = "전화",
-                title = "김민수",
-                text = "통화 중 · 스피커폰/음소거 테스트",
+                appName = tr("전화", "Phone"),
+                title = tr("김민수", "Alex Kim"),
+                text = tr("통화 중 · 스피커폰/음소거 테스트", "In call · Speaker/Mute preview"),
                 timeLabel = "00:00",
                 isSensitive = false,
                 isMedia = false,
@@ -541,7 +575,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 largeIcon = null,
                 appIcon = createCircleBadgeBitmap("#2EA067", "☎"),
                 contentIntent = null,
-                actions = listOf(SpotAction("음소거", null), SpotAction("닫기", null)),
+                actions = listOf(
+                    SpotAction(tr("음소거", "Mute"), null),
+                    SpotAction(tr("닫기", "Close"), null),
+                ),
                 accentColor = 0xFF2EA067.toInt(),
                 isClearable = true,
                 chronometerStartMs = now,
@@ -549,9 +586,9 @@ class DynamicIslandOverlayService : AccessibilityService() {
             "recording" -> SpotPayload(
                 key = "preview-recording",
                 packageName = packageName,
-                appName = "음성 녹음",
-                title = "녹음 진행 중",
-                text = "회의 메모 녹음이 진행되고 있습니다",
+                appName = tr("음성 녹음", "Voice Recorder"),
+                title = tr("녹음 진행 중", "Recording in progress"),
+                text = tr("회의 메모 녹음이 진행되고 있습니다", "Recording meeting notes"),
                 timeLabel = "00:00",
                 isSensitive = false,
                 isMedia = false,
@@ -560,7 +597,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 largeIcon = null,
                 appIcon = createCircleBadgeBitmap("#E05252", "●"),
                 contentIntent = null,
-                actions = listOf(SpotAction("닫기", null)),
+                actions = listOf(SpotAction(tr("닫기", "Close"), null)),
                 accentColor = 0xFFE05252.toInt(),
                 isClearable = true,
                 isRecording = true,
@@ -569,9 +606,9 @@ class DynamicIslandOverlayService : AccessibilityService() {
             "flashlight" -> SpotPayload(
                 key = "preview-flashlight",
                 packageName = packageName,
-                appName = "손전등",
-                title = "손전등 켜짐",
-                text = "탭하거나 끄기 버튼을 눌러 바로 끌 수 있습니다",
+                appName = tr("손전등", "Flashlight"),
+                title = tr("손전등 켜짐", "Flashlight On"),
+                text = tr("탭하거나 끄기 버튼을 눌러 바로 끌 수 있습니다", "Tap or press Turn off to switch it off"),
                 timeLabel = "ON",
                 isSensitive = false,
                 isMedia = false,
@@ -580,7 +617,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 largeIcon = null,
                 appIcon = createCircleBadgeBitmap("#E07A3A", "☀"),
                 contentIntent = null,
-                actions = listOf(SpotAction("끄기", null)),
+                actions = listOf(SpotAction(tr("끄기", "Turn off"), null)),
                 accentColor = 0xFFE07A3A.toInt(),
                 isClearable = true,
                 isFlashlight = true,
@@ -588,18 +625,21 @@ class DynamicIslandOverlayService : AccessibilityService() {
             "delivery" -> SpotPayload(
                 key = "preview-delivery",
                 packageName = packageName,
-                appName = "배달의민족",
-                title = "라이더가 이동 중이에요",
-                text = "도착 예정 약 8분 · 조리 완료 후 출발했습니다",
+                appName = tr("배달의민족", "Delivery"),
+                title = tr("라이더가 이동 중이에요", "Courier is on the way"),
+                text = tr("도착 예정 약 8분 · 조리 완료 후 출발했습니다", "ETA 8 min · Order picked up"),
                 timeLabel = "68%",
                 isSensitive = false,
                 isMedia = false,
                 isTimer = false,
                 isCall = false,
                 largeIcon = null,
-                appIcon = createCircleBadgeBitmap("#E07A3A", "배"),
+                appIcon = createCircleBadgeBitmap("#E07A3A", if (SpotStrings.isKo(this)) "배" else "D"),
                 contentIntent = null,
-                actions = listOf(SpotAction("지도 보기", null), SpotAction("닫기", null)),
+                actions = listOf(
+                    SpotAction(tr("지도 보기", "View Map"), null),
+                    SpotAction(tr("닫기", "Close"), null),
+                ),
                 accentColor = 0xFFE07A3A.toInt(),
                 isClearable = true,
                 progress = 68,
@@ -609,10 +649,13 @@ class DynamicIslandOverlayService : AccessibilityService() {
             else -> SpotPayload(
                 key = "preview-msg-$now",
                 packageName = packageName,
-                appName = "카카오톡",
-                title = "김민수",
-                text = "오늘 저녁 7시에 강남역 10번 출구에서 볼까? 도착하면 메시지 줘.",
-                timeLabel = "방금 전",
+                appName = tr("카카오톡", "Messages"),
+                title = tr("김민수", "Alex Kim"),
+                text = tr(
+                    "오늘 저녁 7시에 강남역 10번 출구에서 볼까? 도착하면 메시지 줘.",
+                    "Want to meet at 7 PM tonight? Send me a message when you arrive.",
+                ),
+                timeLabel = tr("방금 전", "Just now"),
                 isSensitive = false,
                 isMedia = false,
                 isTimer = false,
@@ -620,7 +663,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 largeIcon = null,
                 appIcon = createCircleBadgeBitmap("#E07A3A", "M"),
                 contentIntent = null,
-                actions = listOf(SpotAction("읽음", null), SpotAction("답장", null)),
+                actions = listOf(
+                    SpotAction(tr("읽음", "Mark read"), null),
+                    SpotAction(tr("답장", "Reply"), null),
+                ),
                 accentColor = 0xFFE07A3A.toInt(),
                 isClearable = true,
             )
@@ -778,7 +824,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
 
         // Invisible 48dp circular click zone around the visible 28dp X badge
         val closeHitArea = FrameLayout(this).apply {
-            contentDescription = "알림 닫기"
+            contentDescription = tr("알림 닫기", "Dismiss notification")
             isClickable = true
             isFocusable = false
             background = null
@@ -793,7 +839,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     if (item.isFlashlight && !item.key.startsWith("preview-")) {
                         turnOffFlashlight()
                     } else {
-                        removeNotification(item.key, recordHistory = true, reason = "닫음")
+                        removeNotification(item.key, recordHistory = true, reason = tr("닫음", "Dismissed"))
                     }
                 }
             }
@@ -884,7 +930,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
             }
         }
         val rInput = EditText(this).apply {
-            hint = "빠른 답장 입력..."
+            hint = tr("빠른 답장 입력...", "Write a quick reply...")
             setHintTextColor(Color.parseColor("#71717A"))
             setTextColor(Color.parseColor("#FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -909,7 +955,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
             }
         }
         val rSend = TextView(this).apply {
-            text = "전송"
+            text = tr("전송", "Send")
             setTextColor(Color.parseColor("#FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -1093,6 +1139,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         progressFill = pFill
         progressRest = pRest
         expandedActionsRow = eActions
+        closeHitAreaView = closeHitArea
         replyRow = rRow
         replyInput = rInput
         replySendBtn = rSend
@@ -1114,15 +1161,19 @@ class DynamicIslandOverlayService : AccessibilityService() {
             "mute_1h" -> {
                 if (!item.key.startsWith("preview-") && !item.isFlashlight) {
                     SpotPrefs.mutePackageForMs(this, item.packageName, 3_600_000L)
-                    Toast.makeText(this, "${item.appName} 알림 1시간 숨김", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        this,
+                        tr("${item.appName} 알림 1시간 숨김", "${item.appName} muted for 1 hour"),
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
-                removeNotification(item.key, recordHistory = true, reason = "1시간숨김")
+                removeNotification(item.key, recordHistory = true, reason = tr("1시간숨김", "Muted 1h"))
             }
             else -> {
                 if (item.isFlashlight && !item.key.startsWith("preview-")) {
                     turnOffFlashlight()
                 } else {
-                    removeNotification(item.key, recordHistory = true, reason = "닫음")
+                    removeNotification(item.key, recordHistory = true, reason = tr("닫음", "Dismissed"))
                 }
             }
         }
@@ -1135,7 +1186,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
         replyRow?.visibility = View.VISIBLE
         autoCollapseTask?.let { mainHandler.removeCallbacks(it) }
         input.setText("")
-        input.hint = "${item.appName}에 바로 답장..."
+        input.hint = tr("${item.appName}에 바로 답장...", "Reply to ${item.appName}...")
+        replySendBtn?.text = tr("전송", "Send")
         lastActionsSignature = null
         refreshOverlay(animate = false)
         input.requestFocus()
@@ -1167,11 +1219,11 @@ class DynamicIslandOverlayService : AccessibilityService() {
         if (replyAction != null) {
             val sent = SpotNotificationListener.instance?.sendInlineReply(replyAction, text) == true
             if (sent) {
-                Toast.makeText(this, "답장을 전송했습니다", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, tr("답장을 전송했습니다", "Reply sent"), Toast.LENGTH_SHORT).show()
                 closeReplyBox(refresh = false)
-                removeNotification(item.key, recordHistory = true, reason = "답장")
+                removeNotification(item.key, recordHistory = true, reason = tr("답장", "Replied"))
             } else {
-                Toast.makeText(this, "답장 전송에 실패해 앱을 엽니다", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, tr("답장 전송에 실패해 앱을 엽니다", "Could not send reply; opening app"), Toast.LENGTH_SHORT).show()
                 closeReplyBox(refresh = false)
                 openActiveNotification()
             }
@@ -1232,7 +1284,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     timeLabel = item.timeLabel,
                     timestamp = System.currentTimeMillis(),
                     accentColor = item.accentColor,
-                    reason = "열기",
+                    reason = tr("열기", "Opened"),
                 ),
             )
         }
@@ -1391,6 +1443,8 @@ class DynamicIslandOverlayService : AccessibilityService() {
         val cfg = SpotPrefs.load(this)
         val powerSaving = SpotPrefs.isBatterySaverActive(this, cfg)
         syncTorchWatcher(cfg)
+        closeHitAreaView?.contentDescription = tr("알림 닫기", "Dismiss notification")
+        replySendBtn?.text = tr("전송", "Send")
         val item = queue.firstOrNull()
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val isLocked = isDeviceLocked()
@@ -1823,7 +1877,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
             val nextIntent = nextAction?.intent
 
             // ALWAYS render all 3 buttons: Previous (|<), Play/Pause (▶/||), Next (>|)
-            row.addView(buildMediaButton(MediaGlyph.PREV, "이전 곡", sideSize, false, 0) {
+            row.addView(buildMediaButton(MediaGlyph.PREV, tr("이전 곡", "Previous"), sideSize, false, 0) {
                 when {
                     token != null -> runCatching {
                         MediaController(this@DynamicIslandOverlayService, token).transportControls.skipToPrevious()
@@ -1832,7 +1886,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                     !isPreview -> openActiveNotification()
                 }
             })
-            row.addView(buildMediaButton(centerGlyph, if (isPlaying) "일시정지" else "재생", centerSize, true, dp(18)) {
+            row.addView(buildMediaButton(centerGlyph, if (isPlaying) tr("일시정지", "Pause") else tr("재생", "Play"), centerSize, true, dp(18)) {
                 val nextPlaying = !isPlaying
                 if (isPreview) {
                     previewMusicPlaying = nextPlaying
@@ -1852,7 +1906,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 lastActionsSignature = null
                 refreshOverlay(animate = false)
             })
-            row.addView(buildMediaButton(MediaGlyph.NEXT, "다음 곡", sideSize, false, dp(18)) {
+            row.addView(buildMediaButton(MediaGlyph.NEXT, tr("다음 곡", "Next"), sideSize, false, dp(18)) {
                 when {
                     token != null -> runCatching {
                         MediaController(this@DynamicIslandOverlayService, token).transportControls.skipToNext()
@@ -1868,13 +1922,14 @@ class DynamicIslandOverlayService : AccessibilityService() {
             item.actions.take(3)
         } else {
             listOf(
-                SpotAction("열기", item.contentIntent),
-                SpotAction("닫기", null),
+                SpotAction(tr("열기", "Open"), item.contentIntent),
+                SpotAction(tr("닫기", "Close"), null),
             )
         }
 
+        val langKey = SpotStrings.resolveLang(this).name
         val actionKey = buttonsToShow.joinToString(",") { "${it.title}:${System.identityHashCode(it.intent)}" }
-        val signature = "${item.key}|$replyOpen|$btnHeightPx|$actionKey"
+        val signature = "${item.key}|$langKey|$replyOpen|$btnHeightPx|$actionKey"
         if (signature == lastActionsSignature && row.childCount == buttonsToShow.size) {
             return
         }
@@ -1884,13 +1939,15 @@ class DynamicIslandOverlayService : AccessibilityService() {
         row.gravity = Gravity.CENTER_VERTICAL
         buttonsToShow.forEachIndexed { idx, action ->
             val labelLower = action.title.lowercase()
-            val isDismissLabel = labelLower == "닫기" || labelLower == "삭제" || labelLower == "delete" || labelLower == "dismiss"
+            val isDismissLabel = labelLower == "닫기" || labelLower == "삭제" ||
+                labelLower == "delete" || labelLower == "dismiss" || labelLower == "close"
             val isReplyLabel = cfg.inlineReplyEnabled && item.replyAction != null &&
                 (labelLower.contains("답장") || labelLower.contains("reply"))
-            val isTurnOffTorch = item.isFlashlight && action.title == "끄기"
-            val isPrimary = idx == buttonsToShow.lastIndex && action.title != "닫기" && !isDismissLabel
+            val isTurnOffTorch = item.isFlashlight &&
+                (labelLower == "끄기" || labelLower == "turn off" || labelLower == "off")
+            val isPrimary = idx == buttonsToShow.lastIndex && !isDismissLabel
             val btn = TextView(this).apply {
-                text = if (isReplyLabel && replyOpen) "취소" else action.title
+                text = if (isReplyLabel && replyOpen) tr("취소", "Cancel") else action.title
                 setTextColor(Color.parseColor("#FFFFFF"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -1929,22 +1986,19 @@ class DynamicIslandOverlayService : AccessibilityService() {
                             if (replyOpen) closeReplyBox(refresh = true)
                             else openReplyBox(item)
                         }
-                        action.title == "닫기" -> {
-                            removeNotification(item.key, recordHistory = true, reason = "닫음")
+                        isDismissLabel && action.intent == null -> {
+                            removeNotification(item.key, recordHistory = true, reason = tr("닫음", "Dismissed"))
                         }
                         action.intent != null -> {
                             val sent = sendPendingIntent(action.intent)
                             if (isDismissLabel) {
-                                removeNotification(item.key, recordHistory = true, reason = "닫음")
+                                removeNotification(item.key, recordHistory = true, reason = tr("닫음", "Dismissed"))
                             } else if (sent) {
                                 expanded = false
                                 refreshOverlay(animate = true)
                             } else {
                                 openActiveNotification()
                             }
-                        }
-                        isDismissLabel -> {
-                            removeNotification(item.key, recordHistory = true, reason = "닫음")
                         }
                         else -> openActiveNotification()
                     }

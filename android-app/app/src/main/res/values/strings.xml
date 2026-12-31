@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">SpotOpen</string>
-    <string name="accessibility_service_desc">갤럭시 S23+ 상단 카메라 홀 주변에 알림 및 음악 팝업을 표시하기 위해 사용됩니다. 화면 내용을 읽거나 외부로 전송하지 않습니다.</string>
+    <string name="tile_saver_label">Spot Saver</string>
+    <string name="accessibility_service_desc">Used to display notifications and music popups around the Galaxy S23+ top camera cutout. Screen content is never read or sent off-device.</string>
 </resources>

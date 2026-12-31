@@ -12,6 +12,8 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -46,6 +48,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.spotopen.s23.data.SpotHistoryStore
 import com.spotopen.s23.data.SpotPrefs
+import com.spotopen.s23.data.SpotStrings
 import com.spotopen.s23.service.DynamicIslandOverlayService
 import com.spotopen.s23.service.SpotNotificationListener
 
@@ -113,6 +116,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var guideOverlay: FrameLayout
     private lateinit var guideStepLabel: TextView
+    private lateinit var guideLangBtn: TextView
+    private lateinit var guideSkipBtn: TextView
     private lateinit var guideProgressBars: List<View>
     private lateinit var guideScrollView: ScrollView
     private lateinit var guideBodyContainer: LinearLayout
@@ -132,10 +137,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var videoOverlay: FrameLayout
+    private lateinit var videoTitleText: TextView
+    private lateinit var videoCloseBtn: TextView
+    private lateinit var videoSummaryText: TextView
     private lateinit var guideVideoView: VideoView
+    private var guideMediaPlayer: MediaPlayer? = null
+    private var guidePausedByUser = false
     private lateinit var videoPausedChip: TextView
     private lateinit var videoSeekBar: SeekBar
     private lateinit var videoTimeText: TextView
+    private lateinit var videoSpeedLabel: TextView
+    private val videoSpeedOptions = listOf(75 to "0.75x", 100 to "1.0x", 125 to "1.25x", 150 to "1.5x", 200 to "2.0x")
+    private val videoSpeedChips = mutableMapOf<Int, TextView>()
+    private lateinit var videoAppInfoBtn: TextView
+    private lateinit var videoAccessBtn: TextView
     private var videoSeeking = false
     private val videoHandler = Handler(Looper.getMainLooper())
     private val videoProgressTask = object : Runnable {
@@ -159,10 +174,36 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private lateinit var tourOverlay: FrameLayout
+    private lateinit var tourCard: LinearLayout
+    private lateinit var tourStepLabel: TextView
+    private lateinit var tourSkipBtn: TextView
+    private lateinit var tourProgressBars: List<View>
+    private lateinit var tourTagText: TextView
+    private lateinit var tourTitleText: TextView
+    private lateinit var tourDescText: TextView
+    private lateinit var tourPreviewBtn: TextView
+    private lateinit var tourBackBtn: TextView
+    private lateinit var tourNextBtn: TextView
+    private var tourStep = 0
+
+    private val tourBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (tourStep > 0) {
+                tourStep -= 1
+                renderTourStep()
+            } else {
+                finishFeatureTour()
+            }
+        }
+    }
+
     private var cachedApps: List<AppEntry>? = null
     private var appSearchQuery: String = ""
     private var appListContainer: LinearLayout? = null
     private var appsLoading = false
+
+    private fun tr(ko: String, en: String): String = SpotStrings.t(this, ko, en)
 
     private val createBackupLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
@@ -176,7 +217,7 @@ class MainActivity : AppCompatActivity() {
             }.getOrDefault(false)
             Toast.makeText(
                 this,
-                if (ok) "설정을 저장했습니다" else "파일 저장에 실패했습니다",
+                if (ok) tr("설정을 저장했습니다", "Settings exported") else tr("파일 저장에 실패했습니다", "Failed to save file"),
                 Toast.LENGTH_SHORT,
             ).show()
         }
@@ -192,9 +233,9 @@ class MainActivity : AppCompatActivity() {
             if (ok) {
                 DynamicIslandOverlayService.instance?.refreshOverlay(true)
                 renderTabs()
-                Toast.makeText(this, "설정을 복원했습니다", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, tr("설정을 복원했습니다", "Settings imported"), Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(this, "올바른 백업 파일이 아닙니다", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, tr("올바른 백업 파일이 아닙니다", "Invalid backup file"), Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -247,7 +288,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         headerBadge = TextView(this).apply {
-            text = "미설정 항목"
+            text = tr("미설정 항목", "Setup needed")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(statusWarn)
@@ -295,19 +336,19 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(8), dp(8), dp(8), dp(10))
         }
 
-        tabSettings = createBottomTab("설정", NavKind.SETTINGS) {
+        tabSettings = createBottomTab(tr("설정", "Settings"), NavKind.SETTINGS) {
             currentTab = "settings"
             renderTabs(scrollTop = true)
         }
-        tabLab = createBottomTab("실험실", NavKind.LAB) {
+        tabLab = createBottomTab(tr("실험실", "Lab"), NavKind.LAB) {
             currentTab = "lab"
             renderTabs(scrollTop = true)
         }
-        tabApps = createBottomTab("앱 및 기록", NavKind.APPS) {
+        tabApps = createBottomTab(tr("앱 및 기록", "Apps & Log"), NavKind.APPS) {
             currentTab = "apps"
             renderTabs(scrollTop = true)
         }
-        tabInfo = createBottomTab("정보", NavKind.INFO) {
+        tabInfo = createBottomTab(tr("정보", "Info"), NavKind.INFO) {
             currentTab = "info"
             renderTabs(scrollTop = true)
         }
@@ -322,6 +363,9 @@ class MainActivity : AppCompatActivity() {
 
         guideOverlay = buildGuideOverlay()
         rootFrame.addView(guideOverlay)
+
+        tourOverlay = buildTourOverlay()
+        rootFrame.addView(tourOverlay)
 
         videoOverlay = buildVideoOverlay()
         rootFrame.addView(videoOverlay)
@@ -344,23 +388,30 @@ class MainActivity : AppCompatActivity() {
                 bars.bottom + dp(10),
             )
             guideOverlay.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            tourOverlay.setPadding(bars.left, bars.top, bars.right, 0)
+            tourCard.setPadding(dp(18), dp(16), dp(18), bars.bottom + dp(16))
             videoOverlay.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             windowInsets
         }
 
         onBackPressedDispatcher.addCallback(this, guideBackCallback)
+        onBackPressedDispatcher.addCallback(this, tourBackCallback)
         onBackPressedDispatcher.addCallback(this, videoBackCallback)
         setContentView(rootFrame)
         ViewCompat.requestApplyInsets(rootFrame)
         renderTabs(scrollTop = true)
 
-        if (!SpotPrefs.load(this).onboardingCompleted) {
+        val initCfg = SpotPrefs.load(this)
+        if (!initCfg.onboardingCompleted) {
             showGuide(0)
+        } else if (!initCfg.featureTourCompleted) {
+            showFeatureTour(0)
         }
     }
 
     override fun onPause() {
         super.onPause()
+        DynamicIslandOverlayService.instance?.markSelfAppTransition()
         videoHandler.removeCallbacks(videoProgressTask)
         if (::videoOverlay.isInitialized && videoOverlay.visibility == View.VISIBLE && guideVideoView.isPlaying) {
             guideVideoView.pause()
@@ -370,13 +421,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        DynamicIslandOverlayService.instance?.markSelfAppTransition()
         renderTabs(scrollTop = false)
         if (::guideOverlay.isInitialized && guideOverlay.visibility == View.VISIBLE && guideStep == 2) {
             renderGuideStep(scrollTop = false)
         }
-        if (::videoOverlay.isInitialized && videoOverlay.visibility == View.VISIBLE) {
+        if (::videoOverlay.isInitialized && videoOverlay.visibility == View.VISIBLE && !guidePausedByUser) {
             videoPausedChip.visibility = View.GONE
             guideVideoView.start()
+            applyVideoPlaybackSpeed(SpotPrefs.load(this).videoSpeedPct)
             videoHandler.removeCallbacks(videoProgressTask)
             videoHandler.post(videoProgressTask)
         }
@@ -384,6 +437,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         videoHandler.removeCallbacks(videoProgressTask)
+        guideMediaPlayer = null
         if (::guideVideoView.isInitialized) {
             runCatching { guideVideoView.stopPlayback() }
         }
@@ -398,8 +452,38 @@ class MainActivity : AppCompatActivity() {
         return SetupStatus(notif, access, battery)
     }
 
+    private fun refreshLocalizedChrome() {
+        headerBadge.text = tr("미설정 항목", "Setup needed")
+        tabSettings.label.text = tr("설정", "Settings")
+        tabLab.label.text = tr("실험실", "Lab")
+        tabApps.label.text = tr("앱 및 기록", "Apps & Log")
+        tabInfo.label.text = tr("정보", "Info")
+        if (::guideSkipBtn.isInitialized) {
+            guideSkipBtn.text = tr("건너뛰기", "Skip")
+            guideBackBtn.text = tr("이전", "Back")
+            guideLangBtn.text = if (SpotStrings.isKo(this)) "KO / EN" else "EN / KO"
+        }
+        if (::videoTitleText.isInitialized) {
+            videoTitleText.text = tr("접근성 설정 동영상 가이드", "Accessibility Setup Video Guide")
+            videoCloseBtn.text = tr("닫기", "Close")
+            videoSummaryText.text = tr(
+                "1. 거부 팝업이 뜨면 아래 [앱 정보 열기] 누르기\n2. 우측 상단 점 3개(⋮) > 제한된 설정 허용\n3. [접근성 열기] > 설치된 앱 > SpotOpen 켜기",
+                "1. If restricted, tap [App Info] below\n2. Tap top-right menu (⋮) > Allow restricted settings\n3. Open [Accessibility] > Installed apps > Enable SpotOpen",
+            )
+            videoPausedChip.text = tr("일시정지 · 탭하여 재생", "Paused · Tap to play")
+            videoSpeedLabel.text = tr("배속", "Speed")
+            videoAppInfoBtn.text = tr("앱 정보 열기", "App Info")
+            videoAccessBtn.text = tr("접근성 열기", "Accessibility")
+        }
+        if (::tourSkipBtn.isInitialized) {
+            tourSkipBtn.text = tr("건너뛰기", "Skip")
+            tourBackBtn.text = tr("이전", "Back")
+        }
+    }
+
     private fun renderTabs(scrollTop: Boolean = false) {
         val setup = readSetupStatus()
+        refreshLocalizedChrome()
         headerBadge.visibility = if (setup.hasMissingRequired) View.VISIBLE else View.GONE
 
         styleBottomTab(tabSettings, currentTab == "settings")
@@ -435,7 +519,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         val masterLabel = TextView(this).apply {
-            text = if (cfg.enabled) "사용 중" else "사용 안 함"
+            text = if (cfg.enabled) tr("사용 중", "Active") else tr("사용 안 함", "Disabled")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
@@ -454,14 +538,14 @@ class MainActivity : AppCompatActivity() {
         // 미설정 항목 안내
         val setup = readSetupStatus()
         if (setup.hasAnyMissing) {
-            addSectionTitle(if (setup.hasMissingRequired) "아직 설정이 필요해요" else "권장 설정")
+            addSectionTitle(if (setup.hasMissingRequired) tr("아직 설정이 필요해요", "Setup required") else tr("권장 설정", "Recommended"))
             val setupBlock = createFocusBlock(if (setup.hasMissingRequired) "#1E1617" else surfaceBlockHex)
             var addedRows = 0
             if (!setup.notifGranted) {
                 addMissingSetupRow(
                     setupBlock,
-                    "알림 접근 권한",
-                    "모든 앱 알림과 음악 정보를 받으려면 허용이 필요합니다",
+                    tr("알림 접근 권한", "Notification Access"),
+                    tr("모든 앱 알림과 음악 정보를 받으려면 허용이 필요합니다", "Required to receive notifications and media info"),
                     isRequired = true,
                 ) {
                     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -472,8 +556,8 @@ class MainActivity : AppCompatActivity() {
                 if (addedRows > 0) addDivider(setupBlock)
                 addMissingSetupRow(
                     setupBlock,
-                    "접근성 오버레이",
-                    "설치된 앱에서 SpotOpen을 켜야 펀치홀 위에 팝업이 뜹니다",
+                    tr("접근성 오버레이", "Accessibility Overlay"),
+                    tr("설치된 앱에서 SpotOpen을 켜야 펀치홀 위에 팝업이 뜹니다", "Turn on SpotOpen in Installed apps to show the overlay"),
                     isRequired = true,
                 ) {
                     startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -481,8 +565,8 @@ class MainActivity : AppCompatActivity() {
                 addDivider(setupBlock)
                 addActionRow(
                     setupBlock,
-                    "접근성이 거부되나요? 동영상 가이드",
-                    "제한된 설정 허용 및 접근성 켜는 방법 보기",
+                    tr("접근성이 거부되나요? 동영상 가이드", "Restricted? Watch Video Guide"),
+                    tr("제한된 설정 허용 및 접근성 켜는 방법 보기", "See how to allow restricted settings and enable service"),
                 ) {
                     openVideoGuide()
                 }
@@ -492,8 +576,8 @@ class MainActivity : AppCompatActivity() {
                 if (addedRows > 0) addDivider(setupBlock)
                 addMissingSetupRow(
                     setupBlock,
-                    "배터리 제한 없음",
-                    "백그라운드에서 끊기지 않도록 배터리 사용량을 제한 없음으로 설정하세요",
+                    tr("배터리 제한 없음", "Unrestricted Battery"),
+                    tr("백그라운드에서 끊기지 않도록 배터리 사용량을 제한 없음으로 설정하세요", "Set battery usage to Unrestricted to stay active"),
                     isRequired = false,
                 ) {
                     runCatching {
@@ -505,7 +589,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // 미리보기 (단색 사각 버튼 가로 스크롤)
-        addSectionTitle("미리보기")
+        addSectionTitle(tr("미리보기", "Preview"))
         val previewBlock = createFocusBlock()
         val previewScroller = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -515,13 +599,13 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
         }
         val previewItems = listOf(
-            "메시지" to "message",
-            "음악" to "music",
-            "타이머" to "timer",
-            "통화" to "call",
-            "녹음" to "recording",
-            "손전등" to "flashlight",
-            "배달" to "delivery",
+            tr("메시지", "Message") to "message",
+            tr("음악", "Music") to "music",
+            tr("타이머", "Timer") to "timer",
+            tr("통화", "Call") to "call",
+            tr("녹음", "Record") to "recording",
+            tr("손전등", "Torch") to "flashlight",
+            tr("배달", "Delivery") to "delivery",
         )
         previewItems.forEachIndexed { idx, (label, kind) ->
             val chip = TextView(this).apply {
@@ -547,98 +631,153 @@ class MainActivity : AppCompatActivity() {
         previewBlock.addView(previewScroller)
         contentContainer.addView(previewBlock)
 
+        // 언어 설정
+        addSectionTitle(tr("언어", "Language"))
+        val langBlock = createFocusBlock()
+        val langOptions = listOf(
+            "auto" to tr("시스템", "System"),
+            "ko" to "한국어",
+            "en" to "English",
+        )
+        addChoiceRow(langBlock, tr("표시 언어", "App Language"), langOptions, cfg.appLanguage) { picked ->
+            SpotPrefs.saveString(this, "app_language", picked)
+            DynamicIslandOverlayService.instance?.refreshOverlay(false)
+            renderTabs()
+        }
+        contentContainer.addView(langBlock)
+
         // 기본 동작
-        addSectionTitle("동작")
+        addSectionTitle(tr("동작", "Behavior"))
         val mainBlock = createFocusBlock()
-        addToggleRow(mainBlock, "인라인 빠른 답장", "확장 카드 안에서 바로 답장 전송", cfg.inlineReplyEnabled) { v ->
+        addToggleRow(
+            mainBlock,
+            tr("인라인 빠른 답장", "Inline Quick Reply"),
+            tr("확장 카드 안에서 바로 답장 전송", "Send replies directly inside the expanded card"),
+            cfg.inlineReplyEnabled,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "inline_reply_enabled", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         addDivider(mainBlock)
-        addToggleRow(mainBlock, "두 개의 팝업 허용", "여러 알림이 있을 때 옆에 보조 아이콘 표시", cfg.allowTwoPopups) { v ->
+        addToggleRow(
+            mainBlock,
+            tr("두 개의 팝업 허용", "Dual Popups"),
+            tr("여러 알림이 있을 때 옆에 보조 아이콘 표시", "Show a secondary bubble beside the notch"),
+            cfg.allowTwoPopups,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "allow_two_popups", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
         }
         addDivider(mainBlock)
-        addToggleRow(mainBlock, "메시지 알림 자동 확장", "메시지 도착 시 바로 펼쳐서 보기", cfg.autoExpandMessages) { v ->
+        addToggleRow(
+            mainBlock,
+            tr("메시지 알림 자동 확장", "Auto-Expand Messages"),
+            tr("메시지 도착 시 바로 펼쳐서 보기", "Expand incoming messages automatically"),
+            cfg.autoExpandMessages,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "auto_expand_messages", v)
         }
         addDivider(mainBlock)
         addSliderRow(
             mainBlock,
-            "확장 알림 자동 축소 시간",
+            tr("확장 알림 자동 축소 시간", "Auto-Collapse Delay"),
             cfg.labAutoCollapseSec,
             30,
-            unit = "초",
-            zeroLabel = "사용 안 함 (수동)",
+            unit = tr("초", "s"),
+            zeroLabel = tr("사용 안 함 (수동)", "Off (Manual)"),
         ) { v ->
             SpotPrefs.saveInt(this, "lab_auto_collapse_sec", v)
             DynamicIslandOverlayService.instance?.applyAutoCollapseSetting()
         }
         addDivider(mainBlock)
-        addToggleRow(mainBlock, "항상 펀치홀 표시", "알림이 없을 때도 상단 알약을 유지", cfg.alwaysShowCutout) { v ->
+        addToggleRow(
+            mainBlock,
+            tr("항상 펀치홀 표시", "Always Show Cutout"),
+            tr("알림이 없을 때도 상단 알약을 유지", "Keep the cutout pill visible when idle"),
+            cfg.alwaysShowCutout,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "always_show_cutout", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
         }
         contentContainer.addView(mainBlock)
 
         // 실시간 표시
-        addSectionTitle("실시간 표시")
+        addSectionTitle(tr("실시간 표시", "Live Activities"))
         val liveBlock = createFocusBlock()
-        addToggleRow(liveBlock, "통화 경과 시간", "통화 중 경과 시간 표시", cfg.showLiveCallTimer) { v ->
+        addToggleRow(
+            liveBlock,
+            tr("통화 경과 시간", "Call Elapsed Timer"),
+            tr("통화 중 경과 시간 표시", "Show live duration during phone calls"),
+            cfg.showLiveCallTimer,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "show_live_call_timer", v)
         }
         addDivider(liveBlock)
-        addToggleRow(liveBlock, "음성 녹음", "녹음 중 상태 점과 경과 시간 표시", cfg.showLiveRecording) { v ->
+        addToggleRow(
+            liveBlock,
+            tr("음성 녹음", "Voice Recording"),
+            tr("녹음 중 상태 점과 경과 시간 표시", "Show indicator and elapsed time while recording"),
+            cfg.showLiveRecording,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "show_live_recording", v)
         }
         addDivider(liveBlock)
-        addToggleRow(liveBlock, "손전등 켜짐", "플래시 켜짐 시 탭해서 바로 끄기", cfg.showLiveFlashlight) { v ->
+        addToggleRow(
+            liveBlock,
+            tr("손전등 켜짐", "Flashlight Active"),
+            tr("플래시 켜짐 시 탭해서 바로 끄기", "Show flashlight status with quick turn-off"),
+            cfg.showLiveFlashlight,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "show_live_flashlight", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         addDivider(liveBlock)
-        addToggleRow(liveBlock, "모바일 핫스팟", "핫스팟 켜짐 상태 표시", cfg.showLiveHotspot) { v ->
+        addToggleRow(
+            liveBlock,
+            tr("모바일 핫스팟", "Mobile Hotspot"),
+            tr("핫스팟 켜짐 상태 표시", "Show indicator when mobile hotspot is on"),
+            cfg.showLiveHotspot,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "show_live_hotspot", v)
         }
         contentContainer.addView(liveBlock)
 
         // 제스처 및 빈 노치 숏컷
-        addSectionTitle("제스처")
+        addSectionTitle(tr("제스처", "Gestures"))
         val gestureBlock = createFocusBlock()
         val gestureOptions = listOf(
-            "dismiss" to "닫기",
-            "collapse" to "접기",
-            "open" to "열기",
-            "mute_1h" to "1시간숨김",
+            "dismiss" to tr("닫기", "Dismiss"),
+            "collapse" to tr("접기", "Collapse"),
+            "open" to tr("열기", "Open"),
+            "mute_1h" to tr("1시간숨김", "Mute 1h"),
         )
-        addChoiceRow(gestureBlock, "좌우 스와이프", gestureOptions, cfg.swipeAction) { picked ->
+        addChoiceRow(gestureBlock, tr("좌우 스와이프", "Horizontal Swipe"), gestureOptions, cfg.swipeAction) { picked ->
             SpotPrefs.saveString(this, "swipe_action", picked)
             renderTabs()
         }
         addDivider(gestureBlock)
-        addChoiceRow(gestureBlock, "길게 누르기 (축소 상태)", gestureOptions, cfg.longPressAction) { picked ->
+        addChoiceRow(gestureBlock, tr("길게 누르기 (축소 상태)", "Long Press (Collapsed)"), gestureOptions, cfg.longPressAction) { picked ->
             SpotPrefs.saveString(this, "long_press_action", picked)
             renderTabs()
         }
         contentContainer.addView(gestureBlock)
 
-        addSectionTitle("빈 노치 숏컷")
+        addSectionTitle(tr("빈 노치 숏컷", "Idle Notch Shortcuts"))
         val idleBlock = createFocusBlock()
         val idleOptions = listOf(
-            "none" to "없음",
-            "torch" to "손전등",
-            "sound_toggle" to "진동전환",
-            "camera" to "카메라",
-            "preview" to "테스트",
+            "none" to tr("없음", "None"),
+            "torch" to tr("손전등", "Torch"),
+            "sound_toggle" to tr("진동전환", "Sound"),
+            "camera" to tr("카메라", "Camera"),
+            "preview" to tr("테스트", "Test"),
         )
-        addChoiceRow(idleBlock, "더블탭", idleOptions, cfg.idleDoubleTapAction) { picked ->
+        addChoiceRow(idleBlock, tr("더블탭", "Double Tap"), idleOptions, cfg.idleDoubleTapAction) { picked ->
             SpotPrefs.saveString(this, "idle_double_tap_action", picked)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
             renderTabs()
         }
         addDivider(idleBlock)
-        addChoiceRow(idleBlock, "길게 누르기", idleOptions, cfg.idleLongPressAction) { picked ->
+        addChoiceRow(idleBlock, tr("길게 누르기", "Long Press"), idleOptions, cfg.idleLongPressAction) { picked ->
             SpotPrefs.saveString(this, "idle_long_press_action", picked)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
             renderTabs()
@@ -646,46 +785,56 @@ class MainActivity : AppCompatActivity() {
         contentContainer.addView(idleBlock)
 
         // 진동 · 보안 · 진행률
-        addSectionTitle("진동 및 잠금화면")
+        addSectionTitle(tr("진동 및 잠금화면", "Haptics & Lockscreen"))
         val feedbackBlock = createFocusBlock()
-        addToggleRow(feedbackBlock, "햅틱 피드백", "확장, 스와이프, 숏컷 작동 시 짧은 진동", cfg.hapticEnabled) { v ->
+        addToggleRow(
+            feedbackBlock,
+            tr("햅틱 피드백", "Haptic Feedback"),
+            tr("확장, 스와이프, 숏컷 작동 시 짧은 진동", "Tactile vibration on expand, swipe, and shortcuts"),
+            cfg.hapticEnabled,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "haptic_enabled", v)
         }
         addDivider(feedbackBlock)
         val hapticOptions = listOf(
-            "light" to "약",
-            "medium" to "중",
-            "strong" to "강",
+            "light" to tr("약", "Light"),
+            "medium" to tr("중", "Medium"),
+            "strong" to tr("강", "Strong"),
         )
-        addChoiceRow(feedbackBlock, "진동 강도", hapticOptions, cfg.hapticStrength) { picked ->
+        addChoiceRow(feedbackBlock, tr("진동 강도", "Vibration Strength"), hapticOptions, cfg.hapticStrength) { picked ->
             SpotPrefs.saveString(this, "haptic_strength", picked)
             renderTabs()
         }
         addDivider(feedbackBlock)
         val lockOptions = listOf(
-            "normal" to "일반",
-            "icon_only" to "아이콘만",
-            "hide" to "숨김",
+            "normal" to tr("일반", "Normal"),
+            "icon_only" to tr("아이콘만", "Icon only"),
+            "hide" to tr("숨김", "Hide"),
         )
-        addChoiceRow(feedbackBlock, "잠금화면 표시 방식", lockOptions, cfg.lockscreenMode) { picked ->
+        addChoiceRow(feedbackBlock, tr("잠금화면 표시 방식", "Lockscreen Visibility"), lockOptions, cfg.lockscreenMode) { picked ->
             SpotPrefs.saveString(this, "lockscreen_mode", picked)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
             renderTabs()
         }
         addDivider(feedbackBlock)
-        addToggleRow(feedbackBlock, "내비·배달 진행률", "길안내 및 배달 알림에 진행 막대와 퍼센트 표시", cfg.showProgressSummary) { v ->
+        addToggleRow(
+            feedbackBlock,
+            tr("내비·배달 진행률", "Navigation & Delivery Progress"),
+            tr("길안내 및 배달 알림에 진행 막대와 퍼센트 표시", "Show progress bar and percentage in the pill"),
+            cfg.showProgressSummary,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "show_progress_summary", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         contentContainer.addView(feedbackBlock)
 
         // 배터리 절약 및 시간대 자동 전환
-        addSectionTitle("배터리 절약")
+        addSectionTitle(tr("배터리 절약", "Battery Saver"))
         val saverBlock = createFocusBlock()
         addToggleRow(
             saverBlock,
-            "전체 배터리 절약 모드",
-            "애니메이션, 이퀄라이저, 손전등 감지, 대기 표시를 중지",
+            tr("전체 배터리 절약 모드", "Master Battery Saver"),
+            tr("애니메이션, 이퀄라이저, 손전등 감지, 대기 표시를 중지", "Pause animations, equalizer, torch watcher, and idle pill"),
             cfg.overallBatterySaver,
         ) { v ->
             SpotPrefs.saveBoolean(this, "overall_battery_saver", v)
@@ -694,8 +843,8 @@ class MainActivity : AppCompatActivity() {
         addDivider(saverBlock)
         addToggleRow(
             saverBlock,
-            "갤럭시 절전 모드 연동",
-            "시스템 절전 모드가 켜지면 자동으로 절약 모드 적용",
+            tr("갤럭시 절전 모드 연동", "Follow System Power Saving"),
+            tr("시스템 절전 모드가 켜지면 자동으로 절약 모드 적용", "Enable battery saver when system power saving turns on"),
             cfg.followSystemPowerSave,
         ) { v ->
             SpotPrefs.saveBoolean(this, "follow_system_power_save", v)
@@ -703,13 +852,17 @@ class MainActivity : AppCompatActivity() {
         }
         contentContainer.addView(saverBlock)
 
-        addSectionTitle("시간대 자동 전환")
+        addSectionTitle(tr("시간대 자동 전환", "Scheduled Quiet Hours"))
         val inSchedule = SpotPrefs.isInQuietSchedule(cfg)
         val scheduleBlock = createFocusBlock()
         addToggleRow(
             scheduleBlock,
-            "예약 시간 사용",
-            if (inSchedule) "${cfg.scheduleStartHour}시 ~ ${cfg.scheduleEndHour}시 적용 중" else "${cfg.scheduleStartHour}시 ~ ${cfg.scheduleEndHour}시",
+            tr("예약 시간 사용", "Enable Schedule"),
+            if (inSchedule) {
+                tr("${cfg.scheduleStartHour}시 ~ ${cfg.scheduleEndHour}시 적용 중", "Active now (${cfg.scheduleStartHour}:00 - ${cfg.scheduleEndHour}:00)")
+            } else {
+                tr("${cfg.scheduleStartHour}시 ~ ${cfg.scheduleEndHour}시", "${cfg.scheduleStartHour}:00 - ${cfg.scheduleEndHour}:00")
+            },
             cfg.scheduleEnabled,
         ) { v ->
             SpotPrefs.saveBoolean(this, "schedule_enabled", v)
@@ -717,28 +870,38 @@ class MainActivity : AppCompatActivity() {
             renderTabs()
         }
         addDivider(scheduleBlock)
-        addSliderRow(scheduleBlock, "시작 시각", cfg.scheduleStartHour, 23, unit = "시") { v ->
+        addSliderRow(scheduleBlock, tr("시작 시각", "Start Hour"), cfg.scheduleStartHour, 23, unit = tr("시", ":00")) { v ->
             SpotPrefs.saveInt(this, "schedule_start_hour", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         addDivider(scheduleBlock)
-        addSliderRow(scheduleBlock, "종료 시각", cfg.scheduleEndHour, 23, unit = "시") { v ->
+        addSliderRow(scheduleBlock, tr("종료 시각", "End Hour"), cfg.scheduleEndHour, 23, unit = tr("시", ":00")) { v ->
             SpotPrefs.saveInt(this, "schedule_end_hour", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         addDivider(scheduleBlock)
-        addToggleRow(scheduleBlock, "시간대 내 배터리 절약", "예약 시간 동안 애니메이션과 대기 표시 중지", cfg.scheduleAutoSaver) { v ->
+        addToggleRow(
+            scheduleBlock,
+            tr("시간대 내 배터리 절약", "Battery Saver During Schedule"),
+            tr("예약 시간 동안 애니메이션과 대기 표시 중지", "Pause animations and idle cutout during quiet hours"),
+            cfg.scheduleAutoSaver,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "schedule_auto_saver", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         addDivider(scheduleBlock)
-        addToggleRow(scheduleBlock, "우선 알림만 허용", "통화, 타이머, 음악, VIP 알림만 표시", cfg.schedulePriorityOnly) { v ->
+        addToggleRow(
+            scheduleBlock,
+            tr("우선 알림만 허용", "Priority Alerts Only"),
+            tr("통화, 타이머, 음악, VIP 알림만 표시", "Show only calls, timers, music, and VIP notifications"),
+            cfg.schedulePriorityOnly,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "schedule_priority_only", v)
         }
         contentContainer.addView(scheduleBlock)
 
         // VIP 키워드
-        addSectionTitle("VIP 키워드")
+        addSectionTitle(tr("VIP 키워드", "VIP Keywords"))
         val vipBlock = createFocusBlock()
         val vipRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -746,7 +909,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(18), dp(16), dp(18), dp(12))
         }
         val vipInput = EditText(this).apply {
-            hint = "가족,엄마,아빠,배달,도착,입금"
+            hint = tr("가족,엄마,아빠,배달,도착,입금", "family,mom,dad,delivery,urgent")
             setHintTextColor(textTertiary)
             setTextColor(textPrimary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -757,7 +920,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val vipSaveBtn = TextView(this).apply {
-            text = "저장"
+            text = tr("저장", "Save")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -772,42 +935,60 @@ class MainActivity : AppCompatActivity() {
             }
             setOnClickListener {
                 SpotPrefs.saveString(this@MainActivity, "vip_keywords", vipInput.text.toString().trim())
-                Toast.makeText(this@MainActivity, "저장했습니다", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, tr("저장했습니다", "Saved"), Toast.LENGTH_SHORT).show()
             }
         }
         vipRow.addView(vipInput)
         vipRow.addView(vipSaveBtn)
         vipBlock.addView(vipRow)
         vipBlock.addView(TextView(this).apply {
-            text = "쉼표로 구분한 단어가 포함된 알림은 도배 방지와 예약 모드를 통과합니다."
+            text = tr(
+                "쉼표로 구분한 단어가 포함된 알림은 도배 방지와 예약 모드를 통과합니다.",
+                "Comma-separated keywords bypass spam cooldown and quiet schedule.",
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(textSecondary)
             setPadding(dp(20), 0, dp(20), dp(14))
         })
         addDivider(vipBlock)
-        addToggleRow(vipBlock, "VIP 알림 자동 확장", "키워드 포함 알림을 도착 즉시 펼쳐서 표시", cfg.vipAutoExpand) { v ->
+        addToggleRow(
+            vipBlock,
+            tr("VIP 알림 자동 확장", "Auto-Expand VIP Alerts"),
+            tr("키워드 포함 알림을 도착 즉시 펼쳐서 표시", "Expand matching VIP notifications immediately"),
+            cfg.vipAutoExpand,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "vip_auto_expand", v)
         }
         contentContainer.addView(vipBlock)
 
         // 모양
-        addSectionTitle("모양")
+        addSectionTitle(tr("모양", "Appearance"))
         val styleBlock = createFocusBlock()
-        addToggleRow(styleBlock, "노치 형태로 표시", "상단 베젤과 이어지는 노치 스타일 사용", cfg.notchStyle) { v ->
+        addToggleRow(
+            styleBlock,
+            tr("노치 형태로 표시", "Notch Style"),
+            tr("상단 베젤과 이어지는 노치 스타일 사용", "Connect seamlessly to the top display bezel"),
+            cfg.notchStyle,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "notch_style", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
             renderTabs()
         }
         addDivider(styleBlock)
-        addToggleRow(styleBlock, "음악 비주얼라이저", "재생 중 우측 4단 이퀄라이저 막대 표시", cfg.showVisualizer) { v ->
+        addToggleRow(
+            styleBlock,
+            tr("음악 비주얼라이저", "Music Equalizer"),
+            tr("재생 중 우측 4단 이퀄라이저 막대 표시", "Show 4-bar animated equalizer during playback"),
+            cfg.showVisualizer,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "show_visualizer", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
         }
         addDivider(styleBlock)
         addToggleRow(
             styleBlock,
-            "PIP 및 음악 이퀄라이저 고정",
-            "영상 PIP나 음악 재생 중 다른 앱에서도 이퀄라이저 유지",
+            tr("PIP 및 음악 이퀄라이저 고정", "Pin PIP & Music Equalizer"),
+            tr("영상 PIP나 음악 재생 중 다른 앱에서도 이퀄라이저 유지", "Keep the equalizer pinned while switching apps during audio/PIP"),
             cfg.pinActiveAudioEq,
         ) { v ->
             SpotPrefs.saveBoolean(this, "pin_active_audio_eq", v)
@@ -815,35 +996,46 @@ class MainActivity : AppCompatActivity() {
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
         }
         addDivider(styleBlock)
-        addToggleRow(styleBlock, "민감한 알림 숨김", "인증번호 등 보안 문자 내용 가리기", cfg.hideSensitiveContent) { v ->
+        addToggleRow(
+            styleBlock,
+            tr("민감한 알림 숨김", "Hide Sensitive Content"),
+            tr("인증번호 등 보안 문자 내용 가리기", "Mask OTP verification codes and sensitive messages"),
+            cfg.hideSensitiveContent,
+        ) { v ->
             SpotPrefs.saveBoolean(this, "hide_sensitive_content", v)
         }
         contentContainer.addView(styleBlock)
 
         // 위치 및 크기
-        addSectionTitle("위치 및 크기")
+        addSectionTitle(tr("위치 및 크기", "Position & Size"))
         val posBlock = createFocusBlock()
-        addSliderRow(posBlock, "가로 위치", cfg.offsetXDp + 40, 80, offset = -40, unit = "dp") { v ->
+        addSliderRow(posBlock, tr("가로 위치", "Horizontal Offset"), cfg.offsetXDp + 40, 80, offset = -40, unit = "dp") { v ->
             SpotPrefs.saveInt(this, "offset_x_dp", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         addDivider(posBlock)
-        addSliderRow(posBlock, if (cfg.notchStyle) "세로 위치 (노치 내부)" else "세로 위치", cfg.offsetYDp, 40, unit = "dp") { v ->
+        addSliderRow(
+            posBlock,
+            if (cfg.notchStyle) tr("세로 위치 (노치 내부)", "Vertical Offset (Notch)") else tr("세로 위치", "Vertical Offset"),
+            cfg.offsetYDp,
+            40,
+            unit = "dp",
+        ) { v ->
             SpotPrefs.saveInt(this, "offset_y_dp", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         addDivider(posBlock)
-        addSliderRow(posBlock, "가로 크기", cfg.widthDeltaDp + 60, 120, offset = -60, unit = "dp") { v ->
+        addSliderRow(posBlock, tr("가로 크기", "Width Adjust"), cfg.widthDeltaDp + 60, 120, offset = -60, unit = "dp") { v ->
             SpotPrefs.saveInt(this, "width_delta_dp", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         addDivider(posBlock)
-        addSliderRow(posBlock, "세로 크기", cfg.heightDeltaDp + 30, 80, offset = -30, unit = "dp") { v ->
+        addSliderRow(posBlock, tr("세로 크기", "Height Adjust"), cfg.heightDeltaDp + 30, 80, offset = -30, unit = "dp") { v ->
             SpotPrefs.saveInt(this, "height_delta_dp", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
         addDivider(posBlock)
-        addSliderRow(posBlock, "모서리 곡률", cfg.cornerRadiusPct, 100, unit = "%") { v ->
+        addSliderRow(posBlock, tr("모서리 곡률", "Corner Radius"), cfg.cornerRadiusPct, 100, unit = "%") { v ->
             SpotPrefs.saveInt(this, "corner_radius_pct", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(false)
         }
@@ -853,12 +1045,12 @@ class MainActivity : AppCompatActivity() {
     private fun renderLabTab() {
         val cfg = SpotPrefs.load(this)
 
-        addSectionTitle("화면 보호 및 터치")
+        addSectionTitle(tr("화면 보호 및 터치", "Screen Protection & Touch"))
         val protectBlock = createFocusBlock()
         addToggleRow(
             protectBlock,
-            "번인 방지 픽셀 이동",
-            "주기적으로 오버레이를 1dp씩 이동해 화면 보호",
+            tr("번인 방지 픽셀 이동", "AMOLED Burn-in Shift"),
+            tr("주기적으로 오버레이를 1dp씩 이동해 화면 보호", "Periodically shift the pill by 1dp to protect the screen"),
             cfg.labBurnInShift,
         ) { v ->
             SpotPrefs.saveBoolean(this, "lab_burn_in_shift", v)
@@ -867,8 +1059,8 @@ class MainActivity : AppCompatActivity() {
         addDivider(protectBlock)
         addToggleRow(
             protectBlock,
-            "가로 전체 화면 자동 숨김",
-            "영상 시청 및 게임 실행 중 팝업 숨기기",
+            tr("가로 전체 화면 자동 숨김", "Auto-Hide in Landscape"),
+            tr("영상 시청 및 게임 실행 중 팝업 숨기기", "Hide overlay during fullscreen landscape videos & games"),
             cfg.labAutoHideLandscape,
         ) { v ->
             SpotPrefs.saveBoolean(this, "lab_auto_hide_landscape", v)
@@ -877,8 +1069,8 @@ class MainActivity : AppCompatActivity() {
         addDivider(protectBlock)
         addToggleRow(
             protectBlock,
-            "대기 중 상단 터치 통과",
-            "알림이 없을 때 상단바 및 뒤로가기 터치 허용",
+            tr("대기 중 상단 터치 통과", "Pass Through Idle Touches"),
+            tr("알림이 없을 때 상단바 및 뒤로가기 터치 허용", "Allow taps behind the idle cutout when idle"),
             cfg.labPassThroughIdle,
         ) { v ->
             SpotPrefs.saveBoolean(this, "lab_pass_through_idle", v)
@@ -886,28 +1078,28 @@ class MainActivity : AppCompatActivity() {
         }
         contentContainer.addView(protectBlock)
 
-        addSectionTitle("알림 정리 및 절전")
+        addSectionTitle(tr("알림 정리 및 절전", "Cooldown & Power"))
         val smartBlock = createFocusBlock()
         addToggleRow(
             smartBlock,
-            "배터리 20% 이하 저전력 모드",
-            "배터리 부족 시 이퀄라이저 주사율 낮추기",
+            tr("배터리 20% 이하 저전력 모드", "Eco Mode Below 20%"),
+            tr("배터리 부족 시 이퀄라이저 주사율 낮추기", "Reduce equalizer frame rate on low battery"),
             cfg.labEcoBatterySaver,
         ) { v ->
             SpotPrefs.saveBoolean(this, "lab_eco_battery_saver", v)
         }
         addDivider(smartBlock)
-        addSliderRow(smartBlock, "연속 알림 쿨다운", cfg.labSpamCooldownSec, 15, unit = "초") { v ->
+        addSliderRow(smartBlock, tr("연속 알림 쿨다운", "Spam Cooldown"), cfg.labSpamCooldownSec, 15, unit = tr("초", "s")) { v ->
             SpotPrefs.saveInt(this, "lab_spam_cooldown_sec", v)
         }
         contentContainer.addView(smartBlock)
 
-        addSectionTitle("보안 및 시스템")
+        addSectionTitle(tr("보안 및 시스템", "Privacy & System"))
         val privacyBlock = createFocusBlock()
         addToggleRow(
             privacyBlock,
-            "강화 프라이버시 보호",
-            "비밀번호, 계좌, 카드번호 포함 알림 내용 가리기",
+            tr("강화 프라이버시 보호", "Strict Privacy Filter"),
+            tr("비밀번호, 계좌, 카드번호 포함 알림 내용 가리기", "Mask passwords, bank accounts, and card numbers"),
             cfg.labStrictPrivacy,
         ) { v ->
             SpotPrefs.saveBoolean(this, "lab_strict_privacy", v)
@@ -915,8 +1107,8 @@ class MainActivity : AppCompatActivity() {
         addDivider(privacyBlock)
         addActionRow(
             privacyBlock,
-            "삼성 알림 설정 열기",
-            "기본 팝업 스타일을 변경하려면 시스템 설정에서 조정하세요",
+            tr("삼성 알림 설정 열기", "Open System Notification Settings"),
+            tr("기본 팝업 스타일을 변경하려면 시스템 설정에서 조정하세요", "Adjust built-in Android notification pop-ups in Settings"),
         ) {
             runCatching {
                 startActivity(Intent(Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS))
@@ -935,7 +1127,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(8), dp(14), dp(8), dp(8))
         }
         histHeader.addView(TextView(this).apply {
-            text = "최근 알림 기록 (${history.size}/20)"
+            text = tr("최근 알림 기록 (${history.size}/20)", "Recent History (${history.size}/20)")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textSecondary)
@@ -943,7 +1135,7 @@ class MainActivity : AppCompatActivity() {
         })
         if (history.isNotEmpty()) {
             histHeader.addView(TextView(this).apply {
-                text = "비우기"
+                text = tr("비우기", "Clear")
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(statusWarn)
@@ -959,7 +1151,10 @@ class MainActivity : AppCompatActivity() {
         val histBlock = createFocusBlock()
         if (history.isEmpty()) {
             histBlock.addView(TextView(this).apply {
-                text = "닫거나 열어본 알림이 최대 20건까지 기기에 저장됩니다. 민감한 알림은 기록되지 않습니다."
+                text = tr(
+                    "닫거나 열어본 알림이 최대 20건까지 기기에 저장됩니다. 민감한 알림은 기록되지 않습니다.",
+                    "Up to 20 dismissed or opened alerts are stored locally. Sensitive alerts are skipped.",
+                )
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 setLineSpacing(dp(4).toFloat(), 1f)
                 setTextColor(textSecondary)
@@ -1029,7 +1224,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(8), dp(22), dp(8), dp(8))
         }
         appsHeader.addView(TextView(this).apply {
-            text = if (cfg.excludedPackages.isEmpty()) "앱별 알림 설정" else "앱별 알림 설정 (제외 ${cfg.excludedPackages.size}개)"
+            text = if (cfg.excludedPackages.isEmpty()) {
+                tr("앱별 알림 설정", "Per-App Notifications")
+            } else {
+                tr("앱별 알림 설정 (제외 ${cfg.excludedPackages.size}개)", "Per-App Notifications (${cfg.excludedPackages.size} muted)")
+            }
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textSecondary)
@@ -1037,7 +1236,7 @@ class MainActivity : AppCompatActivity() {
         })
         if (cfg.excludedPackages.isNotEmpty()) {
             appsHeader.addView(TextView(this).apply {
-                text = "모두 켜기"
+                text = tr("모두 켜기", "Enable all")
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(accentBlue)
@@ -1051,7 +1250,7 @@ class MainActivity : AppCompatActivity() {
         contentContainer.addView(appsHeader)
 
         val searchBox = EditText(this).apply {
-            hint = "앱 검색"
+            hint = tr("앱 검색", "Search apps")
             setHintTextColor(textTertiary)
             setTextColor(textPrimary)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
@@ -1083,7 +1282,7 @@ class MainActivity : AppCompatActivity() {
             populateAppFilterRows()
         } else {
             listBlock.addView(TextView(this).apply {
-                text = "앱 목록 불러오는 중..."
+                text = tr("앱 목록 불러오는 중...", "Loading installed apps...")
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 setTextColor(textSecondary)
                 setPadding(dp(20), dp(18), dp(20), dp(18))
@@ -1128,7 +1327,7 @@ class MainActivity : AppCompatActivity() {
         container.removeAllViews()
         if (filtered.isEmpty()) {
             container.addView(TextView(this).apply {
-                text = "검색 결과가 없습니다."
+                text = tr("검색 결과가 없습니다.", "No matching apps found.")
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 setTextColor(textSecondary)
                 setPadding(dp(20), dp(18), dp(20), dp(18))
@@ -1148,7 +1347,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(20), 0, dp(20), dp(14))
             }
             swatchRow.addView(TextView(this).apply {
-                text = "강조색"
+                text = tr("강조색", "Accent")
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setTextColor(textTertiary)
                 layoutParams = LinearLayout.LayoutParams(
@@ -1161,7 +1360,7 @@ class MainActivity : AppCompatActivity() {
             appAccentSwatches.forEachIndexed { sIdx, hex ->
                 val isSelected = if (hex == null) selectedHex.isNullOrBlank() else selectedHex.equals(hex, ignoreCase = true)
                 val dot = View(this).apply {
-                    contentDescription = hex ?: "기본"
+                    contentDescription = hex ?: tr("기본", "Default")
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
                         cornerRadius = dp(5).toFloat()
@@ -1188,64 +1387,124 @@ class MainActivity : AppCompatActivity() {
     private fun renderInfoTab() {
         val setup = readSetupStatus()
 
-        addSectionTitle("권한 상태")
+        addSectionTitle(tr("권한 상태", "Permissions Status"))
         val statusBlock = createFocusBlock()
-        addStatusRow(statusBlock, "알림 접근", if (setup.notifGranted) "허용됨" else "미설정", setup.notifGranted)
-        addDivider(statusBlock)
-        addStatusRow(statusBlock, "접근성 오버레이", if (setup.accessGranted) "실행 중" else "미설정", setup.accessGranted)
+        addStatusRow(
+            statusBlock,
+            tr("알림 접근", "Notification Access"),
+            if (setup.notifGranted) tr("허용됨", "Granted") else tr("미설정", "Missing"),
+            setup.notifGranted,
+        )
         addDivider(statusBlock)
         addStatusRow(
             statusBlock,
-            "배터리 제한 없음",
-            if (setup.batteryUnrestricted) "해제됨" else "제한 중",
+            tr("접근성 오버레이", "Accessibility Overlay"),
+            if (setup.accessGranted) tr("실행 중", "Running") else tr("미설정", "Missing"),
+            setup.accessGranted,
+        )
+        addDivider(statusBlock)
+        addStatusRow(
+            statusBlock,
+            tr("배터리 제한 없음", "Unrestricted Battery"),
+            if (setup.batteryUnrestricted) tr("해제됨", "Unrestricted") else tr("제한 중", "Restricted"),
             setup.batteryUnrestricted,
         )
         contentContainer.addView(statusBlock)
 
-        addSectionTitle("권한 및 배터리")
+        addSectionTitle(tr("권한 및 배터리", "Permissions & Battery"))
         val permBlock = createFocusBlock()
-        addActionRow(permBlock, "알림 접근 권한", "모든 앱 알림 수신에 필요") {
+        addActionRow(
+            permBlock,
+            tr("알림 접근 권한", "Notification Access"),
+            tr("모든 앱 알림 수신에 필요", "Required to receive notifications"),
+        ) {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
         addDivider(permBlock)
-        addActionRow(permBlock, "접근성 오버레이", "펀치홀 위 팝업 표시에 필요") {
+        addActionRow(
+            permBlock,
+            tr("접근성 오버레이", "Accessibility Overlay"),
+            tr("펀치홀 위 팝업 표시에 필요", "Required to draw above the punch-hole"),
+        ) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         addDivider(permBlock)
-        addActionRow(permBlock, "배터리 제한 없음", "백그라운드 종료 방지") {
+        addActionRow(
+            permBlock,
+            tr("배터리 제한 없음", "Unrestricted Battery"),
+            tr("백그라운드 종료 방지", "Prevent background killing"),
+        ) {
             runCatching {
                 startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
         }
         contentContainer.addView(permBlock)
 
-        addSectionTitle("백업 및 복원")
+        addSectionTitle(tr("백업 및 복원", "Backup & Restore"))
         val backupBlock = createFocusBlock()
-        addActionRow(backupBlock, "설정 내보내기", "현재 설정을 JSON 파일로 저장") {
+        addActionRow(
+            backupBlock,
+            tr("설정 내보내기", "Export Settings"),
+            tr("현재 설정을 JSON 파일로 저장", "Save current preferences to a JSON file"),
+        ) {
             runCatching {
                 createBackupLauncher.launch("spotopen-s23-backup.json")
             }
         }
         addDivider(backupBlock)
-        addActionRow(backupBlock, "설정 가져오기", "저장한 파일에서 설정 복원") {
+        addActionRow(
+            backupBlock,
+            tr("설정 가져오기", "Import Settings"),
+            tr("저장한 파일에서 설정 복원", "Restore preferences from a saved file"),
+        ) {
             runCatching {
                 openBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
             }
         }
+        addDivider(backupBlock)
+        addActionRow(
+            backupBlock,
+            tr("초기 설정으로 되돌리기", "Reset to Defaults"),
+            tr("기본 추천 설정(노치 스타일 · 제스처 등)으로 복원", "Restore initial default layout and gesture presets"),
+        ) {
+            SpotPrefs.resetToDefaults(this)
+            DynamicIslandOverlayService.instance?.refreshOverlay(true)
+            renderTabs()
+            Toast.makeText(this, tr("초기 설정으로 되돌렸습니다", "Reset to defaults"), Toast.LENGTH_SHORT).show()
+        }
         contentContainer.addView(backupBlock)
 
-        addSectionTitle("안내 및 가이드")
+        addSectionTitle(tr("안내 및 가이드", "Guides & Info"))
         val noteBlock = createFocusBlock()
-        addActionRow(noteBlock, "사용 가이드 다시 보기", "앱 소개 및 기본 조작법 확인") {
+        addActionRow(
+            noteBlock,
+            tr("사용 가이드 다시 보기", "Replay Setup Guide"),
+            tr("앱 소개 및 기본 조작법 확인", "Review overview, gestures, and permissions"),
+        ) {
             showGuide(0)
         }
         addDivider(noteBlock)
-        addActionRow(noteBlock, "접근성 설정 동영상 가이드", "제한된 설정 해제 및 접근성 켜는 방법 보기") {
+        addActionRow(
+            noteBlock,
+            tr("기능 투어 다시 보기", "Replay Feature Tour"),
+            tr("노치 스타일, 이퀄라이저 고정, 숏컷 투어 체험", "Interactive tour of key features and notch previews"),
+        ) {
+            showFeatureTour(0)
+        }
+        addDivider(noteBlock)
+        addActionRow(
+            noteBlock,
+            tr("접근성 설정 동영상 가이드", "Accessibility Video Guide"),
+            tr("제한된 설정 해제 및 접근성 켜는 방법 보기", "Watch how to allow restricted settings and enable SpotOpen"),
+        ) {
             openVideoGuide()
         }
         addDivider(noteBlock)
         noteBlock.addView(TextView(this).apply {
-            text = "상단 빠른 설정창 편집(+)에서 SpotOpen, Spot 절약 타일을 추가해 바로 제어할 수 있습니다."
+            text = tr(
+                "상단 빠른 설정창 편집(+)에서 SpotOpen, Spot 절약 타일을 추가해 바로 제어할 수 있습니다.",
+                "Add SpotOpen and Spot Saver tiles from Quick Settings (+) for instant control.",
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setLineSpacing(dp(4).toFloat(), 1f)
             setTextColor(textSecondary)
@@ -1253,7 +1512,10 @@ class MainActivity : AppCompatActivity() {
         })
         addDivider(noteBlock)
         noteBlock.addView(TextView(this).apply {
-            text = "네트워크 권한을 사용하지 않으며 알림 데이터는 기기 외부로 전송되지 않습니다."
+            text = tr(
+                "네트워크 권한을 사용하지 않으며 알림 데이터는 기기 외부로 전송되지 않습니다.",
+                "SpotOpen uses zero network permissions; all notification data stays on your device.",
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setLineSpacing(dp(4).toFloat(), 1f)
             setTextColor(textSecondary)
@@ -1346,7 +1608,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(2), 0, 0)
         })
         val badge = TextView(this).apply {
-            text = if (isRequired) "필수" else "권장"
+            text = if (isRequired) tr("필수", "Required") else tr("권장", "Recommended")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(if (isRequired) statusWarn else activeChipText)
@@ -1657,8 +1919,30 @@ class MainActivity : AppCompatActivity() {
                 }
             }.also { barRow.addView(it) }
         }
-        val skipBtn = TextView(this).apply {
-            text = "건너뛰기"
+        guideLangBtn = TextView(this).apply {
+            text = if (SpotStrings.isKo(this@MainActivity)) "KO / EN" else "EN / KO"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(activeChipText)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = tonalShape(activeChipBgHex, 6)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginEnd = dp(8)
+            }
+            setOnClickListener {
+                val nextLang = if (SpotStrings.isKo(this@MainActivity)) "en" else "ko"
+                SpotPrefs.saveString(this@MainActivity, "app_language", nextLang)
+                DynamicIslandOverlayService.instance?.refreshOverlay(false)
+                refreshLocalizedChrome()
+                renderGuideStep(scrollTop = false)
+                renderTabs(scrollTop = false)
+            }
+        }
+        guideSkipBtn = TextView(this).apply {
+            text = tr("건너뛰기", "Skip")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT
             setTextColor(textSecondary)
@@ -1667,7 +1951,8 @@ class MainActivity : AppCompatActivity() {
         }
         topBar.addView(guideStepLabel)
         topBar.addView(barRow)
-        topBar.addView(skipBtn)
+        topBar.addView(guideLangBtn)
+        topBar.addView(guideSkipBtn)
         col.addView(topBar)
 
         // 가운데 스크롤 본문
@@ -1697,7 +1982,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(18), dp(12), dp(18), dp(14))
         }
         guideBackBtn = TextView(this).apply {
-            text = "이전"
+            text = tr("이전", "Back")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT
@@ -1715,7 +2000,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         guideNextBtn = TextView(this).apply {
-            text = "다음"
+            text = tr("다음", "Next")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
@@ -1752,15 +2037,19 @@ class MainActivity : AppCompatActivity() {
         guideBackCallback.isEnabled = false
         guideOverlay.visibility = View.GONE
         renderTabs(scrollTop = true)
+        if (!SpotPrefs.load(this).featureTourCompleted) {
+            showFeatureTour(0)
+        }
     }
 
     private fun renderGuideStep(scrollTop: Boolean = true) {
+        refreshLocalizedChrome()
         guideStepLabel.text = "${guideStep + 1} / 3"
         guideProgressBars.forEachIndexed { idx, bar ->
             bar.setBackgroundColor(if (idx <= guideStep) accentBlue else Color.parseColor("#26262B"))
         }
         guideBackBtn.visibility = if (guideStep == 0) View.GONE else View.VISIBLE
-        guideNextBtn.text = if (guideStep < 2) "다음" else "시작하기"
+        guideNextBtn.text = if (guideStep < 2) tr("다음", "Next") else tr("시작하기", "Get Started")
 
         guideBodyContainer.removeAllViews()
         when (guideStep) {
@@ -1774,48 +2063,89 @@ class MainActivity : AppCompatActivity() {
                     }
                 })
                 addGuideHeadline(
-                    "카메라 펀치홀 주변의 작은 알림 창",
-                    "SpotOpen은 갤럭시 상단 카메라 홀 주변에 메시지, 음악 재생, 통화, 타이머, 배달 진행 상황을 띄워주는 알림 앱입니다.",
+                    tr("카메라 펀치홀 주변의 작은 알림 창", "Mini Dynamic Popup Around Your Camera"),
+                    tr(
+                        "SpotOpen은 갤럭시 상단 카메라 홀 주변에 메시지, 음악 재생, 통화, 타이머, 배달 진행 상황을 띄워주는 알림 앱입니다.",
+                        "SpotOpen displays messages, music equalizer, active calls, timers, and delivery progress right around your punch-hole camera.",
+                    ),
                 )
                 val infoBlock = createFocusBlock()
-                addGuideRow(infoBlock, "작은 캡슐 상태", "알림이 도착하면 상단 카메라 주변에 아이콘과 상태만 짧게 표시합니다.")
+                addGuideRow(
+                    infoBlock,
+                    tr("작은 캡슐 상태", "Compact Capsule"),
+                    tr("알림이 도착하면 상단 카메라 주변에 아이콘과 상태만 짧게 표시합니다.", "Shows compact icons, timers, or an audio equalizer beside the cutout."),
+                )
                 addDivider(infoBlock)
-                addGuideRow(infoBlock, "확장 카드 상태", "캡슐을 누르면 전체 내용 확인, 빠른 답장, 음악 컨트롤을 바로 쓸 수 있습니다.")
+                addGuideRow(
+                    infoBlock,
+                    tr("확장 카드 상태", "Expanded Card"),
+                    tr("캡슐을 누르면 전체 내용 확인, 빠른 답장, 음악 컨트롤을 바로 쓸 수 있습니다.", "Tap to expand the full message, quick reply, or music controls."),
+                )
                 addDivider(infoBlock)
-                addGuideRow(infoBlock, "오프라인 안전 동작", "네트워크 권한이 없어 모든 알림 기록은 기기 안에서만 처리됩니다.")
+                addGuideRow(
+                    infoBlock,
+                    tr("오프라인 안전 동작", "Offline & Private"),
+                    tr("네트워크 권한이 없어 모든 알림 기록은 기기 안에서만 처리됩니다.", "No internet permission — notifications stay 100% on-device."),
+                )
                 guideBodyContainer.addView(infoBlock)
             }
             1 -> {
                 addGuideHeadline(
-                    "기본 조작법",
-                    "상단 캡슐이나 펼쳐진 카드에서 아래 제스처를 사용할 수 있습니다.",
+                    tr("기본 조작법", "Basic Controls"),
+                    tr(
+                        "상단 캡슐이나 펼쳐진 카드에서 아래 제스처를 사용할 수 있습니다.",
+                        "Use these intuitive gestures on the compact pill or expanded card.",
+                    ),
                 )
                 val gestureBlock = createFocusBlock()
-                addGuideRow(gestureBlock, "가볍게 탭", "작은 상태에서는 카드를 펼치고, 펼쳐진 상태에서는 해당 앱을 엽니다.")
+                addGuideRow(
+                    gestureBlock,
+                    tr("가볍게 탭", "Tap"),
+                    tr("작은 상태에서는 카드를 펼치고, 펼쳐진 상태에서는 해당 앱을 엽니다.", "Expands the pill when collapsed, or opens the source app when expanded."),
+                )
                 addDivider(gestureBlock)
-                addGuideRow(gestureBlock, "좌우로 밀기", "닫기, 접기, 앱 열기, 1시간 숨김 중 설정에서 고른 동작을 실행합니다.")
+                addGuideRow(
+                    gestureBlock,
+                    tr("좌우로 밀기", "Swipe Left / Right"),
+                    tr("닫기, 접기, 앱 열기, 1시간 숨김 중 설정에서 고른 동작을 실행합니다.", "Runs your chosen action: Dismiss, Collapse, Open, or Mute 1h."),
+                )
                 addDivider(gestureBlock)
-                addGuideRow(gestureBlock, "위로 쓸어 올리기", "펼쳐진 알림 카드를 다시 작은 캡슐 상태로 접습니다.")
+                addGuideRow(
+                    gestureBlock,
+                    tr("위로 쓸어 올리기", "Swipe Up"),
+                    tr("펼쳐진 알림 카드를 다시 작은 캡슐 상태로 접습니다.", "Collapses an expanded card back into the compact cutout pill."),
+                )
                 addDivider(gestureBlock)
-                addGuideRow(gestureBlock, "길게 누르기", "작은 상태에서 길게 누르면 빠른 실행 동작이 작동합니다.")
+                addGuideRow(
+                    gestureBlock,
+                    tr("길게 누르기", "Long Press"),
+                    tr("작은 상태에서 길게 누르면 빠른 실행 동작이 작동합니다.", "Long-press a collapsed alert to run your quick action (e.g. Mute 1h)."),
+                )
                 addDivider(gestureBlock)
-                addGuideRow(gestureBlock, "빈 노치 숏컷", "알림이 없을 때도 더블탭·길게 누르기로 손전등·진동 전환·카메라를 켭니다.")
+                addGuideRow(
+                    gestureBlock,
+                    tr("빈 노치 숏컷", "Idle Notch Shortcuts"),
+                    tr("알림이 없을 때도 더블탭(카메라)·길게 누르기(손전등)를 바로 켭니다.", "Even when idle, double-tap for Camera or long-press for Flashlight."),
+                )
                 guideBodyContainer.addView(gestureBlock)
             }
             else -> {
                 val setup = readSetupStatus()
                 addGuideHeadline(
-                    "사용 전 권한 설정",
-                    "아래 필수 권한을 켜면 바로 작동합니다. 지금 건너뛰고 나중에 설정 탭에서 마칠 수도 있습니다.",
+                    tr("사용 전 권한 설정", "Required Setup"),
+                    tr(
+                        "아래 필수 권한을 켜면 바로 작동합니다. 지금 건너뛰고 나중에 설정 탭에서 마칠 수도 있습니다.",
+                        "Enable the two required permissions below to start, or skip and finish later in Settings.",
+                    ),
                 )
                 val setupBlock = createFocusBlock()
                 if (setup.notifGranted) {
-                    addStatusRow(setupBlock, "1. 알림 접근 권한 (필수)", "허용됨", true)
+                    addStatusRow(setupBlock, tr("1. 알림 접근 권한 (필수)", "1. Notification Access (Required)"), tr("허용됨", "Granted"), true)
                 } else {
                     addMissingSetupRow(
                         setupBlock,
-                        "1. 알림 접근 권한",
-                        "모든 앱 알림과 음악 정보를 받으려면 허용하세요",
+                        tr("1. 알림 접근 권한", "1. Notification Access"),
+                        tr("모든 앱 알림과 음악 정보를 받으려면 허용하세요", "Allow to read notifications and active media sessions"),
                         isRequired = true,
                     ) {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -1823,12 +2153,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 addDivider(setupBlock)
                 if (setup.accessGranted) {
-                    addStatusRow(setupBlock, "2. 접근성 오버레이 (필수)", "실행 중", true)
+                    addStatusRow(setupBlock, tr("2. 접근성 오버레이 (필수)", "2. Accessibility Overlay (Required)"), tr("실행 중", "Running"), true)
                 } else {
                     addMissingSetupRow(
                         setupBlock,
-                        "2. 접근성 오버레이",
-                        "설치된 앱 > SpotOpen을 켜야 화면 상단에 표시됩니다",
+                        tr("2. 접근성 오버레이", "2. Accessibility Overlay"),
+                        tr("설치된 앱 > SpotOpen을 켜야 화면 상단에 표시됩니다", "Enable SpotOpen in Installed apps to show top overlay"),
                         isRequired = true,
                     ) {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -1836,20 +2166,20 @@ class MainActivity : AppCompatActivity() {
                     addDivider(setupBlock)
                     addActionRow(
                         setupBlock,
-                        "접근성이 거부되나요? 동영상 가이드",
-                        "제한된 설정 허용 및 접근성 켜는 방법 보기",
+                        tr("접근성이 거부되나요? 동영상 가이드", "Restricted? Watch Video Guide"),
+                        tr("제한된 설정 허용 및 접근성 켜는 방법 보기", "See how to allow restricted settings and turn on service"),
                     ) {
                         openVideoGuide()
                     }
                 }
                 addDivider(setupBlock)
                 if (setup.batteryUnrestricted) {
-                    addStatusRow(setupBlock, "3. 배터리 제한 없음 (권장)", "해제됨", true)
+                    addStatusRow(setupBlock, tr("3. 배터리 제한 없음 (권장)", "3. Unrestricted Battery (Recommended)"), tr("해제됨", "Unrestricted"), true)
                 } else {
                     addMissingSetupRow(
                         setupBlock,
-                        "3. 배터리 제한 없음",
-                        "백그라운드 종료를 막으려면 제한 없음으로 설정하세요",
+                        tr("3. 배터리 제한 없음", "3. Unrestricted Battery"),
+                        tr("백그라운드 종료를 막으려면 제한 없음으로 설정하세요", "Recommended so Android doesn't pause the service"),
                         isRequired = false,
                     ) {
                         runCatching {
@@ -1905,6 +2235,289 @@ class MainActivity : AppCompatActivity() {
         parent.addView(box)
     }
 
+    private fun buildTourOverlay(): FrameLayout {
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#78000000"))
+            isClickable = true
+            isFocusable = true
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            setOnClickListener {
+                // Tap backdrop outside card does nothing accidentally
+            }
+        }
+
+        tourCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isClickable = true
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(Color.parseColor("#141418"))
+                setStroke(dp(1), Color.parseColor("#2A2A32"))
+                val r = dp(14).toFloat()
+                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+            }
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM,
+            )
+        }
+
+        // Top step header + skip
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10))
+        }
+        tourStepLabel = TextView(this).apply {
+            text = "1 / 5"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textSecondary)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginEnd = dp(10)
+            }
+        }
+        val barRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        tourProgressBars = (0 until 5).map { idx ->
+            View(this).apply {
+                setBackgroundColor(Color.parseColor("#26262B"))
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(3)).apply {
+                    if (idx > 0) marginStart = dp(5)
+                }
+            }.also { barRow.addView(it) }
+        }
+        tourSkipBtn = TextView(this).apply {
+            text = tr("건너뛰기", "Skip")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT
+            setTextColor(textSecondary)
+            setPadding(dp(10), dp(4), dp(4), dp(4))
+            setOnClickListener { finishFeatureTour() }
+        }
+        topRow.addView(tourStepLabel)
+        topRow.addView(barRow)
+        topRow.addView(tourSkipBtn)
+        tourCard.addView(topRow)
+
+        tourTagText = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(activeChipText)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            background = tonalShape(activeChipBgHex, 5)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        tourCard.addView(tourTagText)
+
+        tourTitleText = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textPrimary)
+            setPadding(0, 0, 0, dp(6))
+        }
+        tourCard.addView(tourTitleText)
+
+        tourDescText = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setTextColor(textSecondary)
+            setPadding(0, 0, 0, dp(14))
+        }
+        tourCard.addView(tourDescText)
+
+        tourPreviewBtn = TextView(this).apply {
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(activeChipText)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            background = tonalShape(activeChipBgHex, 8)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(12)
+            }
+        }
+        tourCard.addView(tourPreviewBtn)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        tourBackBtn = TextView(this).apply {
+            text = tr("이전", "Back")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT
+            setTextColor(textPrimary)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = tonalShape(surfaceNestedHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+            setOnClickListener {
+                if (tourStep > 0) {
+                    tourStep -= 1
+                    renderTourStep()
+                }
+            }
+        }
+        tourNextBtn = TextView(this).apply {
+            text = tr("다음", "Next")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = tonalShape(accentBlueHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f)
+            setOnClickListener {
+                if (tourStep < 4) {
+                    tourStep += 1
+                    renderTourStep()
+                } else {
+                    finishFeatureTour()
+                }
+            }
+        }
+        btnRow.addView(tourBackBtn)
+        btnRow.addView(tourNextBtn)
+        tourCard.addView(btnRow)
+
+        overlay.addView(tourCard)
+        return overlay
+    }
+
+    private fun showFeatureTour(startStep: Int = 0) {
+        tourStep = startStep.coerceIn(0, 4)
+        tourBackCallback.isEnabled = true
+        tourOverlay.visibility = View.VISIBLE
+        renderTourStep()
+    }
+
+    private fun finishFeatureTour() {
+        SpotPrefs.saveBoolean(this, "feature_tour_completed", true)
+        tourBackCallback.isEnabled = false
+        tourOverlay.visibility = View.GONE
+        currentTab = "settings"
+        renderTabs(scrollTop = true)
+    }
+
+    private fun triggerTourPreview(kind: String) {
+        val svc = DynamicIslandOverlayService.instance
+        if (svc == null) {
+            Toast.makeText(
+                this,
+                tr("먼저 '설정 > 접근성 오버레이'를 켜주세요", "Enable Accessibility Overlay in Settings first"),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        svc.previewSample(kind)
+    }
+
+    private fun renderTourStep() {
+        refreshLocalizedChrome()
+        tourStepLabel.text = tr("기능 투어 ${tourStep + 1} / 5", "Feature Tour ${tourStep + 1} / 5")
+        tourProgressBars.forEachIndexed { idx, bar ->
+            bar.setBackgroundColor(if (idx <= tourStep) accentBlue else Color.parseColor("#26262B"))
+        }
+        tourBackBtn.visibility = if (tourStep == 0) View.GONE else View.VISIBLE
+        tourNextBtn.text = if (tourStep < 4) tr("다음", "Next") else tr("완료", "Done")
+
+        when (tourStep) {
+            0 -> {
+                if (currentTab != "settings") {
+                    currentTab = "settings"
+                    renderTabs(scrollTop = true)
+                }
+                tourTagText.text = tr("1. 노치 스타일 기본 적용", "1. Notch Preset Ready")
+                tourTitleText.text = tr("펀치홀과 자연스럽게 이어지는 노치", "Seamless Camera Cutout Notch")
+                tourDescText.text = tr(
+                    "추천 크기(가로 -60dp · 세로 -30dp · 곡률 100%)가 적용되었습니다. 아래 버튼을 누르면 상단에서 메시지 카드가 바로 열립니다.",
+                    "Optimized notch dimensions (-60dp width, -30dp height, 100% radius) are ready. Tap below to preview a live message card.",
+                )
+                tourPreviewBtn.text = tr("상단 메시지 미리보기", "Preview Message Alert")
+                tourPreviewBtn.setOnClickListener { triggerTourPreview("message") }
+            }
+            1 -> {
+                if (currentTab != "settings") {
+                    currentTab = "settings"
+                    renderTabs(scrollTop = false)
+                }
+                tourTagText.text = tr("2. 오디오 · PIP 고정", "2. Pinned Audio & PIP")
+                tourTitleText.text = tr("다른 앱에서도 이퀄라이저 유지", "Equalizer Stays Pinned Across Apps")
+                tourDescText.text = tr(
+                    "음악이나 유튜브 PIP를 틀고 다른 앱으로 넘어가도 상단 노치에 4단 이퀄라이저가 고정됩니다. 카드를 펼치면 이전·재생·다음 버튼이 나타납니다.",
+                    "Keep a 4-bar equalizer visible in the notch while switching apps with music or PIP video. Expand the pill for playback controls.",
+                )
+                tourPreviewBtn.text = tr("음악 이퀄라이저 미리보기", "Preview Music Equalizer")
+                tourPreviewBtn.setOnClickListener { triggerTourPreview("music") }
+            }
+            2 -> {
+                if (currentTab != "settings") {
+                    currentTab = "settings"
+                    renderTabs(scrollTop = false)
+                }
+                tourTagText.text = tr("3. 진행률 · 실시간 상태", "3. Live Progress & Timers")
+                tourTitleText.text = tr("배달 · 내비 · 통화 실시간 표시", "Live Delivery, Nav & Call Status")
+                tourDescText.text = tr(
+                    "배달·길안내 알림은 우측에 진행 퍼센트가 표시되고, 통화·음성 녹음·손전등 상태도 한눈에 확인하고 바로 제어할 수 있습니다.",
+                    "Delivery and navigation notifications show live progress percentages, while active calls, recordings, and flashlight appear with live status.",
+                )
+                tourPreviewBtn.text = tr("배달 진행률 미리보기", "Preview Delivery Progress")
+                tourPreviewBtn.setOnClickListener { triggerTourPreview("delivery") }
+            }
+            3 -> {
+                if (currentTab != "settings") {
+                    currentTab = "settings"
+                    renderTabs(scrollTop = false)
+                }
+                tourTagText.text = tr("4. 제스처 · 빈 노치 숏컷", "4. Gestures & Shortcuts")
+                tourTitleText.text = tr("알림 없을 때도 빠른 실행", "Instant Actions Even When Idle")
+                tourDescText.text = tr(
+                    "빈 노치를 더블탭하면 카메라, 길게 누르면 손전등이 켜집니다. 알림이 있을 때 길게 누르면 해당 앱 알림을 1시간 동안 숨깁니다.",
+                    "Double-tap the idle cutout to launch Camera, or long-press for Flashlight. Long-pressing an alert mutes that app for 1 hour.",
+                )
+                tourPreviewBtn.text = tr("손전등 상태 미리보기", "Preview Flashlight Alert")
+                tourPreviewBtn.setOnClickListener { triggerTourPreview("flashlight") }
+            }
+            else -> {
+                if (currentTab != "apps") {
+                    currentTab = "apps"
+                    renderTabs(scrollTop = true)
+                }
+                tourTagText.text = tr("5. 실험실 · 앱별 설정 · 타일", "5. Lab, Per-App & Quick Tiles")
+                tourTitleText.text = tr("기록 확인 및 앱별 맞춤 제어", "History Log & Per-App Controls")
+                tourDescText.text = tr(
+                    "앱 및 기록 탭에서 놓친 알림 확인, 앱별 차단·강조색 지정이 가능합니다. 번인 방지, 3초 스팸 쿨다운, 3초 자동 축소도 이미 켜져 있습니다.",
+                    "Check recent alerts, mute specific apps, or pick per-app accent colors in Apps & Log. Burn-in shift, 3s cooldown, and 3s auto-collapse are active.",
+                )
+                tourPreviewBtn.text = tr("통화 타이머 미리보기", "Preview Call Timer")
+                tourPreviewBtn.setOnClickListener { triggerTourPreview("call") }
+            }
+        }
+    }
+
     private fun buildVideoOverlay(): FrameLayout {
         val overlay = FrameLayout(this).apply {
             setBackgroundColor(bgBlack)
@@ -1931,21 +2544,23 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20), dp(12), dp(16), dp(8))
         }
-        topBar.addView(TextView(this).apply {
-            text = "접근성 설정 동영상 가이드"
+        videoTitleText = TextView(this).apply {
+            text = tr("접근성 설정 동영상 가이드", "Accessibility Setup Video Guide")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        topBar.addView(TextView(this).apply {
-            text = "닫기"
+        }
+        videoCloseBtn = TextView(this).apply {
+            text = tr("닫기", "Close")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT
             setTextColor(textSecondary)
             setPadding(dp(12), dp(8), dp(8), dp(8))
             setOnClickListener { closeVideoGuide() }
-        })
+        }
+        topBar.addView(videoTitleText)
+        topBar.addView(videoCloseBtn)
         col.addView(topBar)
 
         // 핵심 순서 요약
@@ -1962,16 +2577,20 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = dp(10)
             }
         }
-        summaryCard.addView(TextView(this).apply {
-            text = "1. 거부 팝업이 뜨면 아래 [앱 정보 열기] 누르기\n2. 우측 상단 점 3개(⋮) > 제한된 설정 허용\n3. [접근성 열기] > 설치된 앱 > SpotOpen 켜기"
+        videoSummaryText = TextView(this).apply {
+            text = tr(
+                "1. 거부 팝업이 뜨면 아래 [앱 정보 열기] 누르기\n2. 우측 상단 점 3개(⋮) > 제한된 설정 허용\n3. [접근성 열기] > 설치된 앱 > SpotOpen 켜기",
+                "1. If restricted, tap [App Info] below\n2. Tap top-right menu (⋮) > Allow restricted settings\n3. Open [Accessibility] > Installed apps > Enable SpotOpen",
+            )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT
             setLineSpacing(dp(3).toFloat(), 1f)
             setTextColor(textSecondary)
-        })
+        }
+        summaryCard.addView(videoSummaryText)
         col.addView(summaryCard)
 
-        // 동영상 재생 영역
+        // 동영상 재생 영역 (무음 + 오디오 포커스 요청 없음으로 이퀄라이저 오작동 방지)
         val stage = FrameLayout(this).apply {
             background = tonalShape("#0C0C0F", 10)
             layoutParams = LinearLayout.LayoutParams(
@@ -1984,24 +2603,32 @@ class MainActivity : AppCompatActivity() {
             }
         }
         guideVideoView = VideoView(this).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                setAudioFocusRequest(AudioManager.AUDIOFOCUS_NONE)
+            }
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER,
             )
             setOnPreparedListener { mp ->
+                guideMediaPlayer = mp
+                mp.setVolume(0f, 0f)
                 mp.isLooping = true
                 videoSeekBar.max = mp.duration.coerceAtLeast(1)
                 videoTimeText.text = "0:00 / ${formatMmSs(mp.duration)}"
-                videoPausedChip.visibility = View.GONE
-                start()
+                if (!guidePausedByUser) {
+                    videoPausedChip.visibility = View.GONE
+                    start()
+                }
+                applyVideoPlaybackSpeed(SpotPrefs.load(this@MainActivity).videoSpeedPct)
                 videoHandler.removeCallbacks(videoProgressTask)
                 videoHandler.post(videoProgressTask)
             }
             setOnErrorListener { _, _, _ -> true }
         }
         videoPausedChip = TextView(this).apply {
-            text = "일시정지 · 탭하여 재생"
+            text = tr("일시정지 · 탭하여 재생", "Paused · Tap to play")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
@@ -2016,11 +2643,14 @@ class MainActivity : AppCompatActivity() {
         }
         stage.setOnClickListener {
             if (guideVideoView.isPlaying) {
+                guidePausedByUser = true
                 guideVideoView.pause()
                 videoPausedChip.visibility = View.VISIBLE
             } else {
+                guidePausedByUser = false
                 videoPausedChip.visibility = View.GONE
                 guideVideoView.start()
+                applyVideoPlaybackSpeed(SpotPrefs.load(this@MainActivity).videoSpeedPct)
             }
         }
         stage.addView(guideVideoView)
@@ -2031,7 +2661,7 @@ class MainActivity : AppCompatActivity() {
         val scrubRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setPadding(dp(18), dp(10), dp(18), dp(6))
         }
         videoSeekBar = SeekBar(this).apply {
             max = 100
@@ -2066,6 +2696,49 @@ class MainActivity : AppCompatActivity() {
         scrubRow.addView(videoTimeText)
         col.addView(scrubRow)
 
+        // 배속 선택 바 (0.75x ~ 2.0x)
+        val speedRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(2), dp(18), dp(10))
+        }
+        videoSpeedLabel = TextView(this).apply {
+            text = tr("배속", "Speed")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textSecondary)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginEnd = dp(8)
+            }
+        }
+        speedRow.addView(videoSpeedLabel)
+        videoSpeedChips.clear()
+        val initialSpeedPct = SpotPrefs.load(this).videoSpeedPct
+        videoSpeedOptions.forEachIndexed { idx, (pct, label) ->
+            val chip = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(dp(6), dp(6), dp(6), dp(6))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx > 0) marginStart = dp(5)
+                }
+                setOnClickListener {
+                    SpotPrefs.saveInt(this@MainActivity, "video_speed_pct", pct)
+                    updateSpeedChipStyles(pct)
+                    applyVideoPlaybackSpeed(pct)
+                }
+            }
+            videoSpeedChips[pct] = chip
+            speedRow.addView(chip)
+        }
+        updateSpeedChipStyles(initialSpeedPct)
+        col.addView(speedRow)
+
         // 하단 바로가기 버튼 (앱 정보 열기 / 접근성 열기)
         col.addView(View(this).apply {
             setBackgroundColor(navDividerColor)
@@ -2076,8 +2749,8 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(navBarBg)
             setPadding(dp(16), dp(12), dp(16), dp(14))
         }
-        footer.addView(TextView(this).apply {
-            text = "앱 정보 열기"
+        videoAppInfoBtn = TextView(this).apply {
+            text = tr("앱 정보 열기", "App Info")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -2097,9 +2770,9 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             }
-        })
-        footer.addView(TextView(this).apply {
-            text = "접근성 열기"
+        }
+        videoAccessBtn = TextView(this).apply {
+            text = tr("접근성 열기", "Accessibility")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.DEFAULT_BOLD
@@ -2110,14 +2783,45 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
-        })
+        }
+        footer.addView(videoAppInfoBtn)
+        footer.addView(videoAccessBtn)
         col.addView(footer)
 
         overlay.addView(col)
         return overlay
     }
 
+    private fun updateSpeedChipStyles(selectedPct: Int) {
+        videoSpeedChips.forEach { (pct, chip) ->
+            val active = pct == selectedPct
+            chip.typeface = if (active) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            chip.setTextColor(if (active) activeChipText else textSecondary)
+            chip.background = tonalShape(if (active) activeChipBgHex else surfaceNestedHex, 6)
+        }
+    }
+
+    private fun applyVideoPlaybackSpeed(pct: Int) {
+        val speed = (pct / 100f).coerceIn(0.5f, 2.5f)
+        val mp = guideMediaPlayer ?: return
+        val wasPlaying = runCatching { guideVideoView.isPlaying }.getOrDefault(true)
+        runCatching {
+            val params = mp.playbackParams
+            params.speed = speed
+            mp.playbackParams = params
+            mp.setVolume(0f, 0f)
+            if (!wasPlaying || guidePausedByUser) {
+                guideVideoView.pause()
+                videoPausedChip.visibility = View.VISIBLE
+            }
+        }
+    }
+
     private fun openVideoGuide() {
+        refreshLocalizedChrome()
+        val speedPct = SpotPrefs.load(this).videoSpeedPct
+        updateSpeedChipStyles(speedPct)
+        guidePausedByUser = false
         videoBackCallback.isEnabled = true
         videoOverlay.visibility = View.VISIBLE
         videoPausedChip.visibility = View.GONE
@@ -2128,6 +2832,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeVideoGuide() {
         videoHandler.removeCallbacks(videoProgressTask)
+        guideMediaPlayer = null
+        guidePausedByUser = false
         runCatching { guideVideoView.stopPlayback() }
         videoBackCallback.isEnabled = false
         videoOverlay.visibility = View.GONE

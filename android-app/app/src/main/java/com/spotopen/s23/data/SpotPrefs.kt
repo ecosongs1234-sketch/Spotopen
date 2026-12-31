@@ -19,7 +19,7 @@ data class SpotConfig(
     val ignorePersistent: Boolean = true,
     val ignoreInDnd: Boolean = false,
     val hideSensitiveContent: Boolean = true,
-    val notchStyle: Boolean = false,
+    val notchStyle: Boolean = true,
     val showBackgroundActions: Boolean = true,
     val fastAnimation: Boolean = false,
     val reverseOrder: Boolean = false,
@@ -29,10 +29,10 @@ data class SpotConfig(
     val showVisualizer: Boolean = true,
     val showMusicControls: Boolean = true,
     val offsetXDp: Int = 0,
-    val offsetYDp: Int = 6,
-    val widthDeltaDp: Int = 0,
-    val heightDeltaDp: Int = 0,
-    val cornerRadiusPct: Int = 60,
+    val offsetYDp: Int = 0,
+    val widthDeltaDp: Int = -60,
+    val heightDeltaDp: Int = -30,
+    val cornerRadiusPct: Int = 100,
     val maxWidthPct: Int = 96,
     val lockscreenAppsEnabled: Boolean = true,
     val lockscreenBottomMarginDp: Int = 34,
@@ -43,10 +43,10 @@ data class SpotConfig(
     // 실험실 (글로벌 리뷰 개선 기능)
     val labBurnInShift: Boolean = true,
     val labAutoHideLandscape: Boolean = true,
-    val labSpamCooldownSec: Int = 5,
+    val labSpamCooldownSec: Int = 3,
     val labPassThroughIdle: Boolean = true,
     val labEcoBatterySaver: Boolean = true,
-    val labAutoCollapseSec: Int = 5,
+    val labAutoCollapseSec: Int = 3,
     val labStrictPrivacy: Boolean = true,
 
     // 인라인 답장, 실시간 상태, 제스처, 앱 필터
@@ -56,7 +56,7 @@ data class SpotConfig(
     val showLiveFlashlight: Boolean = true,
     val showLiveHotspot: Boolean = true,
     val swipeAction: String = "dismiss",       // "dismiss" | "collapse" | "mute_1h" | "open"
-    val longPressAction: String = "open",      // "open" | "dismiss" | "mute_1h" | "collapse"
+    val longPressAction: String = "mute_1h",   // "open" | "dismiss" | "mute_1h" | "collapse"
     val excludedPackages: Set<String> = emptySet(),
 
     // 전체 배터리 절약 모드
@@ -64,10 +64,10 @@ data class SpotConfig(
     val followSystemPowerSave: Boolean = true,
 
     // 신규 기능 (#2 빈 노치 숏컷, #3 햅틱, #4 야간·집중 프로필, #5 VIP 키워드, #6 잠금화면 보안, #7 내비·배달 진행률, #8 앱별 강조색)
-    val idleDoubleTapAction: String = "none",  // "none" | "torch" | "sound_toggle" | "camera" | "preview"
-    val idleLongPressAction: String = "none",  // "none" | "torch" | "sound_toggle" | "camera" | "preview"
+    val idleDoubleTapAction: String = "camera", // "none" | "torch" | "sound_toggle" | "camera" | "preview"
+    val idleLongPressAction: String = "torch",  // "none" | "torch" | "sound_toggle" | "camera" | "preview"
     val hapticEnabled: Boolean = true,
-    val hapticStrength: String = "light",      // "light" | "medium" | "strong"
+    val hapticStrength: String = "strong",      // "light" | "medium" | "strong"
     val scheduleEnabled: Boolean = false,
     val scheduleStartHour: Int = 23,
     val scheduleEndHour: Int = 7,
@@ -82,8 +82,11 @@ data class SpotConfig(
     // PIP 비디오·음악 재생 중 오디오 이퀄라이저 노치 고정
     val pinActiveAudioEq: Boolean = true,
 
-    // 첫 실행 안내/조작법 가이드 완료 여부
+    // 첫 실행 안내/투어/언어/영상 배속
     val onboardingCompleted: Boolean = false,
+    val featureTourCompleted: Boolean = false,
+    val appLanguage: String = "auto",          // "auto" | "ko" | "en"
+    val videoSpeedPct: Int = 100,              // 75 | 100 | 125 | 150 | 200
 )
 
 object SpotPrefs {
@@ -156,6 +159,9 @@ object SpotPrefs {
             appAccentColors = accentMap,
             pinActiveAudioEq = sp.getBoolean("pin_active_audio_eq", base.pinActiveAudioEq),
             onboardingCompleted = sp.getBoolean("onboarding_completed", base.onboardingCompleted),
+            featureTourCompleted = sp.getBoolean("feature_tour_completed", base.featureTourCompleted),
+            appLanguage = sp.getString("app_language", base.appLanguage) ?: base.appLanguage,
+            videoSpeedPct = sp.getInt("video_speed_pct", base.videoSpeedPct).coerceIn(50, 250),
         )
     }
 
@@ -319,9 +325,21 @@ object SpotPrefs {
             put("show_progress_summary", cfg.showProgressSummary)
             put("pin_active_audio_eq", cfg.pinActiveAudioEq)
             put("onboarding_completed", cfg.onboardingCompleted)
+            put("feature_tour_completed", cfg.featureTourCompleted)
+            put("app_language", cfg.appLanguage)
+            put("video_speed_pct", cfg.videoSpeedPct)
             put(KEY_ACCENT_MAP, accentObj)
             put(KEY_EXCLUDED, excludedArr)
         }.toString(2)
+    }
+
+    fun resetToDefaults(context: Context) {
+        val current = load(context)
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().clear()
+            .putBoolean("onboarding_completed", current.onboardingCompleted)
+            .putBoolean("feature_tour_completed", current.featureTourCompleted)
+            .putString("app_language", current.appLanguage)
+            .apply()
     }
 
     fun importJson(context: Context, rawJson: String): Boolean {
@@ -341,7 +359,7 @@ object SpotPrefs {
                 "show_live_hotspot", "overall_battery_saver", "follow_system_power_save",
                 "haptic_enabled", "schedule_enabled", "schedule_auto_saver",
                 "schedule_priority_only", "vip_auto_expand", "show_progress_summary",
-                "pin_active_audio_eq", "onboarding_completed",
+                "pin_active_audio_eq", "onboarding_completed", "feature_tour_completed",
             )
             boolKeys.forEach { k ->
                 if (obj.has(k)) editor.putBoolean(k, obj.optBoolean(k))
@@ -350,7 +368,7 @@ object SpotPrefs {
                 "max_text_lines", "offset_x_dp", "offset_y_dp", "width_delta_dp",
                 "height_delta_dp", "corner_radius_pct", "max_width_pct",
                 "lab_spam_cooldown_sec", "lab_auto_collapse_sec",
-                "schedule_start_hour", "schedule_end_hour",
+                "schedule_start_hour", "schedule_end_hour", "video_speed_pct",
             )
             intKeys.forEach { k ->
                 if (obj.has(k)) editor.putInt(k, obj.optInt(k))
@@ -359,6 +377,7 @@ object SpotPrefs {
                 "color_mode", "swipe_action", "long_press_action",
                 "idle_double_tap_action", "idle_long_press_action",
                 "haptic_strength", "vip_keywords", "lockscreen_mode",
+                "app_language",
             )
             strKeys.forEach { k ->
                 if (obj.has(k)) editor.putString(k, obj.optString(k))
