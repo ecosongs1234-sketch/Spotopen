@@ -15,6 +15,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
@@ -33,6 +35,7 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import android.widget.VideoView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -125,6 +128,34 @@ class MainActivity : AppCompatActivity() {
             } else {
                 finishGuide()
             }
+        }
+    }
+
+    private lateinit var videoOverlay: FrameLayout
+    private lateinit var guideVideoView: VideoView
+    private lateinit var videoPausedChip: TextView
+    private lateinit var videoSeekBar: SeekBar
+    private lateinit var videoTimeText: TextView
+    private var videoSeeking = false
+    private val videoHandler = Handler(Looper.getMainLooper())
+    private val videoProgressTask = object : Runnable {
+        override fun run() {
+            if (::videoOverlay.isInitialized && videoOverlay.visibility == View.VISIBLE) {
+                val dur = guideVideoView.duration
+                val pos = guideVideoView.currentPosition
+                if (dur > 0 && !videoSeeking) {
+                    videoSeekBar.max = dur
+                    videoSeekBar.progress = pos.coerceIn(0, dur)
+                    videoTimeText.text = "${formatMmSs(pos)} / ${formatMmSs(dur)}"
+                }
+                videoHandler.postDelayed(this, 250L)
+            }
+        }
+    }
+
+    private val videoBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            closeVideoGuide()
         }
     }
 
@@ -292,6 +323,9 @@ class MainActivity : AppCompatActivity() {
         guideOverlay = buildGuideOverlay()
         rootFrame.addView(guideOverlay)
 
+        videoOverlay = buildVideoOverlay()
+        rootFrame.addView(videoOverlay)
+
         ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, windowInsets ->
             val bars = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
@@ -310,10 +344,12 @@ class MainActivity : AppCompatActivity() {
                 bars.bottom + dp(10),
             )
             guideOverlay.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            videoOverlay.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             windowInsets
         }
 
         onBackPressedDispatcher.addCallback(this, guideBackCallback)
+        onBackPressedDispatcher.addCallback(this, videoBackCallback)
         setContentView(rootFrame)
         ViewCompat.requestApplyInsets(rootFrame)
         renderTabs(scrollTop = true)
@@ -323,12 +359,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        videoHandler.removeCallbacks(videoProgressTask)
+        if (::videoOverlay.isInitialized && videoOverlay.visibility == View.VISIBLE && guideVideoView.isPlaying) {
+            guideVideoView.pause()
+            videoPausedChip.visibility = View.VISIBLE
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         renderTabs(scrollTop = false)
         if (::guideOverlay.isInitialized && guideOverlay.visibility == View.VISIBLE && guideStep == 2) {
             renderGuideStep(scrollTop = false)
         }
+        if (::videoOverlay.isInitialized && videoOverlay.visibility == View.VISIBLE) {
+            videoPausedChip.visibility = View.GONE
+            guideVideoView.start()
+            videoHandler.removeCallbacks(videoProgressTask)
+            videoHandler.post(videoProgressTask)
+        }
+    }
+
+    override fun onDestroy() {
+        videoHandler.removeCallbacks(videoProgressTask)
+        if (::guideVideoView.isInitialized) {
+            runCatching { guideVideoView.stopPlayback() }
+        }
+        super.onDestroy()
     }
 
     private fun readSetupStatus(): SetupStatus {
@@ -418,6 +477,14 @@ class MainActivity : AppCompatActivity() {
                     isRequired = true,
                 ) {
                     startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+                addDivider(setupBlock)
+                addActionRow(
+                    setupBlock,
+                    "접근성이 거부되나요? 동영상 가이드",
+                    "제한된 설정 허용 및 접근성 켜는 방법 보기",
+                ) {
+                    openVideoGuide()
                 }
                 addedRows++
             }
@@ -1173,6 +1240,10 @@ class MainActivity : AppCompatActivity() {
             showGuide(0)
         }
         addDivider(noteBlock)
+        addActionRow(noteBlock, "접근성 설정 동영상 가이드", "제한된 설정 해제 및 접근성 켜는 방법 보기") {
+            openVideoGuide()
+        }
+        addDivider(noteBlock)
         noteBlock.addView(TextView(this).apply {
             text = "상단 빠른 설정창 편집(+)에서 SpotOpen, Spot 절약 타일을 추가해 바로 제어할 수 있습니다."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -1762,6 +1833,14 @@ class MainActivity : AppCompatActivity() {
                     ) {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     }
+                    addDivider(setupBlock)
+                    addActionRow(
+                        setupBlock,
+                        "접근성이 거부되나요? 동영상 가이드",
+                        "제한된 설정 허용 및 접근성 켜는 방법 보기",
+                    ) {
+                        openVideoGuide()
+                    }
                 }
                 addDivider(setupBlock)
                 if (setup.batteryUnrestricted) {
@@ -1824,6 +1903,241 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(3), 0, 0)
         })
         parent.addView(box)
+    }
+
+    private fun buildVideoOverlay(): FrameLayout {
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(bgBlack)
+            isClickable = true
+            isFocusable = true
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+        }
+
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+        }
+
+        // 상단 바
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(12), dp(16), dp(8))
+        }
+        topBar.addView(TextView(this).apply {
+            text = "접근성 설정 동영상 가이드"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textPrimary)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        topBar.addView(TextView(this).apply {
+            text = "닫기"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT
+            setTextColor(textSecondary)
+            setPadding(dp(12), dp(8), dp(8), dp(8))
+            setOnClickListener { closeVideoGuide() }
+        })
+        col.addView(topBar)
+
+        // 핵심 순서 요약
+        val summaryCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = tonalShape(surfaceBlockHex, 10)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginStart = dp(16)
+                marginEnd = dp(16)
+                bottomMargin = dp(10)
+            }
+        }
+        summaryCard.addView(TextView(this).apply {
+            text = "1. 거부 팝업이 뜨면 아래 [앱 정보 열기] 누르기\n2. 우측 상단 점 3개(⋮) > 제한된 설정 허용\n3. [접근성 열기] > 설치된 앱 > SpotOpen 켜기"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setTextColor(textSecondary)
+        })
+        col.addView(summaryCard)
+
+        // 동영상 재생 영역
+        val stage = FrameLayout(this).apply {
+            background = tonalShape("#0C0C0F", 10)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            ).apply {
+                marginStart = dp(16)
+                marginEnd = dp(16)
+            }
+        }
+        guideVideoView = VideoView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER,
+            )
+            setOnPreparedListener { mp ->
+                mp.isLooping = true
+                videoSeekBar.max = mp.duration.coerceAtLeast(1)
+                videoTimeText.text = "0:00 / ${formatMmSs(mp.duration)}"
+                videoPausedChip.visibility = View.GONE
+                start()
+                videoHandler.removeCallbacks(videoProgressTask)
+                videoHandler.post(videoProgressTask)
+            }
+            setOnErrorListener { _, _, _ -> true }
+        }
+        videoPausedChip = TextView(this).apply {
+            text = "일시정지 · 탭하여 재생"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = tonalShape("#CC17171A", 8)
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
+            )
+        }
+        stage.setOnClickListener {
+            if (guideVideoView.isPlaying) {
+                guideVideoView.pause()
+                videoPausedChip.visibility = View.VISIBLE
+            } else {
+                videoPausedChip.visibility = View.GONE
+                guideVideoView.start()
+            }
+        }
+        stage.addView(guideVideoView)
+        stage.addView(videoPausedChip)
+        col.addView(stage)
+
+        // 타임라인 바
+        val scrubRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+        }
+        videoSeekBar = SeekBar(this).apply {
+            max = 100
+            progressTintList = ColorStateList.valueOf(accentBlue)
+            thumbTintList = ColorStateList.valueOf(accentBlue)
+            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#323238"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(10)
+            }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        videoTimeText.text = "${formatMmSs(progress)} / ${formatMmSs(max)}"
+                    }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                    videoSeeking = true
+                }
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    videoSeeking = false
+                    guideVideoView.seekTo(seekBar?.progress ?: 0)
+                }
+            })
+        }
+        videoTimeText = TextView(this).apply {
+            text = "0:00 / 0:29"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT
+            setTextColor(textSecondary)
+        }
+        scrubRow.addView(videoSeekBar)
+        scrubRow.addView(videoTimeText)
+        col.addView(scrubRow)
+
+        // 하단 바로가기 버튼 (앱 정보 열기 / 접근성 열기)
+        col.addView(View(this).apply {
+            setBackgroundColor(navDividerColor)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1))
+        })
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(navBarBg)
+            setPadding(dp(16), dp(12), dp(16), dp(14))
+        }
+        footer.addView(TextView(this).apply {
+            text = "앱 정보 열기"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textPrimary)
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = tonalShape(surfaceNestedHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(10)
+            }
+            setOnClickListener {
+                runCatching {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName"),
+                        ),
+                    )
+                }
+            }
+        })
+        footer.addView(TextView(this).apply {
+            text = "접근성 열기"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = tonalShape(accentBlueHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        })
+        col.addView(footer)
+
+        overlay.addView(col)
+        return overlay
+    }
+
+    private fun openVideoGuide() {
+        videoBackCallback.isEnabled = true
+        videoOverlay.visibility = View.VISIBLE
+        videoPausedChip.visibility = View.GONE
+        val uri = Uri.parse("android.resource://$packageName/${R.raw.accessibility_guide}")
+        guideVideoView.setVideoURI(uri)
+        guideVideoView.requestFocus()
+    }
+
+    private fun closeVideoGuide() {
+        videoHandler.removeCallbacks(videoProgressTask)
+        runCatching { guideVideoView.stopPlayback() }
+        videoBackCallback.isEnabled = false
+        videoOverlay.visibility = View.GONE
+    }
+
+    private fun formatMmSs(ms: Int): String {
+        val totalSec = (ms.coerceAtLeast(0) / 1000)
+        val m = totalSec / 60
+        val s = totalSec % 60
+        return "%d:%02d".format(m, s)
     }
 
     /** 온보딩 첫 화면용 펀치홀 + SpotOpen 모식도 뷰 */
