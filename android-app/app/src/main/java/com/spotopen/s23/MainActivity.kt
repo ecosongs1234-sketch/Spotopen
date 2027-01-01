@@ -50,6 +50,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.spotopen.s23.data.ShizukuGrantHelper
 import com.spotopen.s23.data.SpotHistoryStore
 import com.spotopen.s23.data.SpotPrefs
 import com.spotopen.s23.data.SpotStrings
@@ -3064,7 +3065,7 @@ class MainActivity : AppCompatActivity() {
             addActionRow(
                 parent,
                 tr("삼성 상단 팝업 원클릭 끄기", "One-Click Hide Samsung Popups"),
-                tr("1회 권한 필요 · 탭하여 원클릭 설정 및 명령어 복사", "1-time setup needed · Tap for guide & command copy"),
+                tr("1회 허용 필요 · 탭하여 Shizuku 1탭 설정 또는 ADB 보기", "1-time setup · Tap for 1-tap Shizuku or ADB grant"),
             ) {
                 showHeadsUpSetupDialog()
             }
@@ -3073,45 +3074,172 @@ class MainActivity : AppCompatActivity() {
 
     private fun showHeadsUpSetupDialog() {
         var dialogRef: AlertDialog? = null
+        val shizukuRunning = ShizukuGrantHelper.isShizukuRunning()
+        val shizukuInstalled = ShizukuGrantHelper.isShizukuInstalled(this)
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = tonalShape(surfaceBlockHex, 12)
-            setPadding(dp(20), dp(20), dp(20), dp(18))
+            setPadding(dp(20), dp(18), dp(20), dp(14))
         }
         root.addView(TextView(this).apply {
             text = tr("삼성 상단 팝업 원클릭 끄기", "One-Click Hide Samsung Popups")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(6))
+        })
+        root.addView(TextView(this).apply {
+            text = when {
+                shizukuRunning -> tr("Shizuku 실행 중 · 바로 1초 허용 가능", "Shizuku Running · Ready for 1-tap grant")
+                shizukuInstalled -> tr("Shizuku 설치됨 · 실행 후 '시작'을 눌러주세요", "Shizuku Installed · Open & tap Start")
+                else -> tr("가장 쉬운 방법: Play 스토어 무료 'Shizuku' 1개만 사용", "Easiest: Free 'Shizuku' app only (no paid shell)")
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(if (shizukuRunning) statusOk else activeChipText)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = tonalShape(if (shizukuRunning) "#13291B" else activeChipBgHex, 6)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(10)
+            }
         })
         root.addView(TextView(this).apply {
             text = tr(
-                "PC ADB 또는 무선 디버깅(LADB 등)으로 아래 명령어를 딱 1번만 실행하면, 이후 데이터 환경이나 재부팅 후에도 원클릭으로 삼성 팝업을 끄고 켤 수 있습니다.",
-                "Run this command once via PC ADB or Wireless Debugging (e.g. LADB). Afterward, you can toggle Samsung popups offline anytime, even after reboots.",
+                "1. Wi-Fi 연결 후 무료 Shizuku 앱에서 무선 디버깅 페어링 → '시작'\n2. 아래 버튼을 눌러 1번만 허용하면 이후 와이파이·Shizuku 없이도 계속 작동합니다.",
+                "1. On Wi-Fi, pair & tap Start inside the free Shizuku app.\n2. Tap below once; afterward it works offline even after reboots.",
             )
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f)
             setLineSpacing(dp(4).toFloat(), 1f)
             setTextColor(textSecondary)
-            setPadding(0, 0, 0, dp(14))
+            setPadding(0, 0, 0, dp(12))
         })
-        root.addView(TextView(this).apply {
-            text = SystemHeadsUpHelper.ADB_GRANT_CMD
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.MONOSPACE
-            setTextColor(activeChipText)
-            setPadding(dp(12), dp(11), dp(12), dp(11))
-            background = tonalShape(surfaceNestedHex, 8)
-            setTextIsSelectable(true)
+
+        lateinit var shizukuGrantBtn: TextView
+        shizukuGrantBtn = TextView(this).apply {
+            text = tr("Shizuku로 1초 권한 허용", "Grant via Shizuku (1 Tap)")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = tonalShape(accentBlueHex, 8)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(8)
+            }
+            setOnClickListener {
+                if (!ShizukuGrantHelper.isShizukuRunning()) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (ShizukuGrantHelper.isShizukuInstalled(this@MainActivity)) {
+                            tr("Shizuku에서 '시작'을 누른 뒤 돌아와서 다시 탭하세요", "Tap Start in Shizuku, then return and tap again")
+                        } else {
+                            tr("무료 Shizuku 앱을 먼저 설치하고 '시작'을 눌러주세요", "Install free Shizuku first and tap Start")
+                        },
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    ShizukuGrantHelper.openOrInstallShizuku(this@MainActivity)
+                    return@setOnClickListener
+                }
+                shizukuGrantBtn.isEnabled = false
+                shizukuGrantBtn.text = tr("Shizuku 권한 처리 중...", "Granting via Shizuku...")
+                ShizukuGrantHelper.grantWriteSecureViaShizuku(this@MainActivity) { ok, msg ->
+                    shizukuGrantBtn.isEnabled = true
+                    shizukuGrantBtn.text = tr("Shizuku로 1초 권한 허용", "Grant via Shizuku (1 Tap)")
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                    if (ok) {
+                        dialogRef?.dismiss()
+                        renderTabs(scrollTop = false)
+                    }
+                }
+            }
+        }
+        root.addView(shizukuGrantBtn)
+
+        val quickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply {
                 bottomMargin = dp(12)
             }
+        }
+        quickRow.addView(TextView(this).apply {
+            text = if (shizukuInstalled) tr("Shizuku 열기", "Open Shizuku") else tr("Shizuku 무료 설치", "Install Shizuku")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(activeChipText)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = tonalShape(activeChipBgHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+            setOnClickListener {
+                ShizukuGrantHelper.openOrInstallShizuku(this@MainActivity)
+            }
+        })
+        quickRow.addView(TextView(this).apply {
+            text = tr("개발자 옵션 열기", "Developer Options")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(textPrimary)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = tonalShape(surfaceNestedHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                val opened = runCatching {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                    true
+                }.getOrDefault(false)
+                if (!opened) {
+                    runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                }
+            }
+        })
+        root.addView(quickRow)
+
+        root.addView(View(this).apply {
+            setBackgroundColor(Color.parseColor(rowDividerHex))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(1),
+            ).apply {
+                bottomMargin = dp(10)
+            }
         })
 
-        val primaryRow = LinearLayout(this).apply {
+        root.addView(TextView(this).apply {
+            text = tr("PC ADB 또는 수동 설정", "PC ADB or Manual Fallback")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textSecondary)
+            setPadding(0, 0, 0, dp(6))
+        })
+        root.addView(TextView(this).apply {
+            text = SystemHeadsUpHelper.ADB_GRANT_CMD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.MONOSPACE
+            setTextColor(textSecondary)
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            background = tonalShape(surfaceNestedHex, 6)
+            setTextIsSelectable(true)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(8)
+            }
+        })
+
+        val adbRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -3120,16 +3248,15 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = dp(8)
             }
         }
-        primaryRow.addView(TextView(this).apply {
-            text = tr("명령어 복사", "Copy Command")
+        adbRow.addView(TextView(this).apply {
+            text = tr("명령어 복사", "Copy ADB")
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(activeChipText)
-            setPadding(dp(10), dp(11), dp(10), dp(11))
-            background = tonalShape(activeChipBgHex, 8)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(textPrimary)
+            setPadding(dp(6), dp(9), dp(6), dp(9))
+            background = tonalShape(surfaceNestedHex, 8)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
+                marginEnd = dp(6)
             }
             setOnClickListener {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -3141,21 +3268,22 @@ class MainActivity : AppCompatActivity() {
                 ).show()
             }
         })
-        primaryRow.addView(TextView(this).apply {
-            text = tr("권한 확인 · 바로 끄기", "Verify & Hide Now")
+        adbRow.addView(TextView(this).apply {
+            text = tr("권한 확인", "Verify")
             gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            setPadding(dp(10), dp(11), dp(10), dp(11))
-            background = tonalShape(accentBlueHex, 8)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(textPrimary)
+            setPadding(dp(6), dp(9), dp(6), dp(9))
+            background = tonalShape(surfaceNestedHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(6)
+            }
             setOnClickListener {
                 if (SystemHeadsUpHelper.hasPermission(this@MainActivity)) {
                     SystemHeadsUpHelper.setUserSuppressEnabled(this@MainActivity, true)
                     Toast.makeText(
                         this@MainActivity,
-                        tr("권한 확인 완료! 삼성 상단 팝업을 껐습니다", "Permission verified! Samsung popups hidden"),
+                        tr("권한 확인 완료! 삼성 상단 팝업을 껐습니다", "Verified! Samsung popups hidden"),
                         Toast.LENGTH_SHORT,
                     ).show()
                     dialogRef?.dismiss()
@@ -3169,43 +3297,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
-        root.addView(primaryRow)
-
-        val secondaryRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                bottomMargin = dp(10)
-            }
-        }
-        secondaryRow.addView(TextView(this).apply {
-            text = tr("개발자 옵션 열기", "Developer Options")
+        adbRow.addView(TextView(this).apply {
+            text = tr("수동 알림 설정", "Manual")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTextColor(textPrimary)
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            background = tonalShape(surfaceNestedHex, 8)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
-            }
-            setOnClickListener {
-                val opened = runCatching {
-                    startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-                    true
-                }.getOrDefault(false)
-                if (!opened) {
-                    runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
-                }
-            }
-        })
-        secondaryRow.addView(TextView(this).apply {
-            text = tr("수동 알림 설정", "Manual Settings")
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTextColor(textPrimary)
-            setPadding(dp(8), dp(10), dp(8), dp(10))
+            setPadding(dp(6), dp(9), dp(6), dp(9))
             background = tonalShape(surfaceNestedHex, 8)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
@@ -3215,14 +3312,14 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
-        root.addView(secondaryRow)
+        root.addView(adbRow)
 
         root.addView(TextView(this).apply {
             text = tr("닫기", "Close")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTextColor(textSecondary)
-            setPadding(dp(12), dp(8), dp(12), dp(4))
+            setPadding(dp(12), dp(8), dp(12), dp(2))
             setOnClickListener { dialogRef?.dismiss() }
         })
 
