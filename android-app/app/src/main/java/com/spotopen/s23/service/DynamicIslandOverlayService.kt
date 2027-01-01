@@ -480,17 +480,18 @@ class DynamicIslandOverlayService : AccessibilityService() {
         mainHandler.post {
             val cfg = SpotPrefs.load(this)
             if (!cfg.pinActiveAudioEq) return@post
+            val top = queue.firstOrNull() ?: return@post
+            // Do not steal index 0 away from incoming notifications, calls, timers, or an expanded card
+            if (!top.isMedia || expanded) {
+                refreshOverlay(animate = false)
+                return@post
+            }
             val idx = queue.indexOfFirst { it.isMedia && it.packageName == pkg }
             if (idx > 0) {
-                val top = queue.firstOrNull()
-                val topIsUrgent = top != null && (top.isCall || top.isRecording || top.isFlashlight)
-                val targetIdx = if (topIsUrgent) 1 else 0
-                if (idx != targetIdx) {
-                    val mediaItem = queue.removeAt(idx)
-                    queue.add(minOf(targetIdx, queue.size), mediaItem)
-                }
+                val mediaItem = queue.removeAt(idx)
+                queue.add(0, mediaItem)
+                refreshOverlay(animate = false)
             }
-            refreshOverlay(animate = false)
         }
     }
 
@@ -498,10 +499,25 @@ class DynamicIslandOverlayService : AccessibilityService() {
         mainHandler.post {
             val cfg = SpotPrefs.load(this)
             val prevTopKey = queue.firstOrNull()?.key
-            val isSameActiveItem = prevTopKey == payload.key
-            if (!isSameActiveItem && replyOpen) {
+            val existingIndex = if (payload.isMedia) {
+                queue.indexOfFirst {
+                    it.key == payload.key ||
+                        (!payload.key.startsWith("live-audio-") && it.key == "live-audio-playback") ||
+                        (!payload.key.startsWith("live-session-") && it.key == "live-session-${payload.packageName}")
+                }
+            } else {
+                queue.indexOfFirst { it.key == payload.key }
+            }
+            val isSameActiveItem = prevTopKey == payload.key ||
+                (payload.isMedia && existingIndex == 0)
+
+            val preTopItem = queue.firstOrNull()
+            val preTopIsNonMedia = preTopItem != null && !preTopItem.isMedia
+            val willStayBehindTop = payload.isMedia && (preTopIsNonMedia || expanded)
+            if (!isSameActiveItem && replyOpen && !willStayBehindTop) {
                 closeReplyBox(refresh = false)
             }
+
             // Deduplicate synthetic fallback items when real media/session arrives
             if (payload.isMedia && !payload.key.startsWith("live-audio-")) {
                 queue.removeAll { it.key == "live-audio-playback" }
@@ -513,29 +529,32 @@ class DynamicIslandOverlayService : AccessibilityService() {
 
             val topItem = queue.firstOrNull()
             val topIsUrgent = topItem != null && (topItem.isCall || topItem.isRecording || topItem.isFlashlight)
-            val topIsPinnedPlayingAudio = cfg.pinActiveAudioEq &&
-                topItem != null &&
-                topItem.isMedia &&
-                resolveMediaPlaying(topItem)
+            val topIsNonMedia = topItem != null && !topItem.isMedia
             val incomingIsUrgent = payload.isCall || payload.isRecording || payload.isFlashlight || payload.isVip
             val incomingIsPlayingAudio = cfg.pinActiveAudioEq && payload.isMedia && resolveMediaPlaying(payload)
 
-            val insertedBehindPinnedAudio = topIsPinnedPlayingAudio &&
-                !payload.isMedia &&
-                !incomingIsUrgent &&
-                !expanded
-
+            var updatedBehindActive = false
             when {
-                insertedBehindPinnedAudio -> {
-                    queue.add(minOf(1, queue.size), payload)
+                payload.isMedia && (topIsNonMedia || topIsUrgent || expanded) -> {
+                    val targetIdx = if (existingIndex > 0) minOf(existingIndex, queue.size) else minOf(1, queue.size)
+                    queue.add(targetIdx, payload)
+                    updatedBehindActive = true
                 }
-                incomingIsPlayingAudio && topIsUrgent -> {
-                    queue.add(minOf(1, queue.size), payload)
+                payload.isMedia && existingIndex > 0 -> {
+                    queue.add(minOf(existingIndex, queue.size), payload)
+                    updatedBehindActive = true
                 }
-                incomingIsPlayingAudio -> {
+                payload.isMedia && incomingIsPlayingAudio -> {
                     queue.add(0, payload)
                 }
-                cfg.reverseOrder -> {
+                !payload.isMedia && topIsUrgent && !incomingIsUrgent -> {
+                    queue.add(minOf(1, queue.size), payload)
+                }
+                !payload.isMedia && existingIndex > 0 && payload.silentUpdate -> {
+                    queue.add(minOf(existingIndex, queue.size), payload)
+                    updatedBehindActive = true
+                }
+                cfg.reverseOrder && !(topItem?.isMedia == true && !payload.isMedia) -> {
                     queue.add(payload)
                 }
                 else -> {
@@ -545,13 +564,13 @@ class DynamicIslandOverlayService : AccessibilityService() {
 
             val powerSaving = SpotPrefs.isBatterySaverActive(this, cfg)
             val lockedRestricted = isDeviceLocked() && cfg.lockscreenMode != "normal"
-            val wantAutoExpand = !insertedBehindPinnedAudio && !lockedRestricted && (
+            val wantAutoExpand = !updatedBehindActive && !lockedRestricted && (
                 payload.key.startsWith("missed-") ||
                     (cfg.vipAutoExpand && payload.isVip) ||
                     (cfg.autoExpandMessages && !payload.isMedia && !payload.isTimer && !payload.isFlashlight && !payload.isHotspot)
                 )
-            // Do not re-bounce or restart morph animation when an existing media/timer notification updates or battery saver is active
-            val shouldAnimate = !payload.silentUpdate && !isSameActiveItem && !powerSaving
+            // Do not re-bounce or hijack focus when media updates behind an active notification
+            val shouldAnimate = !updatedBehindActive && !payload.silentUpdate && !isSameActiveItem && !powerSaving
             if (shouldAnimate) {
                 if (wantAutoExpand) {
                     expanded = true
@@ -559,10 +578,10 @@ class DynamicIslandOverlayService : AccessibilityService() {
                 } else if (!expanded) {
                     pulseCollapsed()
                 }
-            } else if (!payload.silentUpdate && !isSameActiveItem && wantAutoExpand) {
+            } else if (!updatedBehindActive && !payload.silentUpdate && !isSameActiveItem && wantAutoExpand) {
                 expanded = true
                 cancelAutoCollapse()
-            } else if (expanded && ((!payload.silentUpdate && !isSameActiveItem) || payload.key.startsWith("missed-"))) {
+            } else if (!updatedBehindActive && expanded && ((!payload.silentUpdate && !isSameActiveItem) || payload.key.startsWith("missed-"))) {
                 cancelAutoCollapse()
             }
             refreshOverlay(animate = shouldAnimate)
