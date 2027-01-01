@@ -130,6 +130,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var guideBackBtn: TextView
     private lateinit var guideNextBtn: TextView
     private var guideStep = 0
+    private var headsUpGuideExpanded: Boolean? = null
 
     private val guideBackCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -708,6 +709,8 @@ class MainActivity : AppCompatActivity() {
         }
         addDivider(mainBlock)
         addSamsungHeadsUpControlRow(mainBlock, cfg.suppressSystemHeadsUp)
+        addDivider(mainBlock)
+        addInlineHeadsUpGuideBlock(mainBlock)
         contentContainer.addView(mainBlock)
 
         // 실시간 표시
@@ -3072,24 +3075,216 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun addInlineHeadsUpGuideBlock(parent: LinearLayout) {
+        val hasPerm = SystemHeadsUpHelper.hasPermission(this)
+        val isOpen = headsUpGuideExpanded ?: !hasPerm
+        val shizukuRunning = ShizukuGrantHelper.isShizukuRunning()
+        val shizukuInstalled = ShizukuGrantHelper.isShizukuInstalled(this)
+
+        addActionRow(
+            parent,
+            tr("원클릭 팝업 끄기 설정 가이드", "One-Click Popup Setup Guide"),
+            if (isOpen) {
+                tr("단계별 안내 접기", "Tap to collapse step-by-step guide")
+            } else {
+                tr("Shizuku 무선 디버깅 4단계 설정 방법 보기", "View 4-step Shizuku wireless debugging guide")
+            },
+        ) {
+            headsUpGuideExpanded = !isOpen
+            renderTabs(scrollTop = false)
+        }
+
+        if (!isOpen) return
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = tonalShape("#121216", 10)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginStart = dp(14)
+                marginEnd = dp(14)
+                bottomMargin = dp(14)
+            }
+        }
+
+        box.addView(TextView(this).apply {
+            text = when {
+                hasPerm -> tr("권한 허용 완료 · 오프라인 원클릭 토글 가능", "Permission Granted · Works offline anytime")
+                shizukuRunning -> tr("Shizuku 실행 중 · 3단계 버튼만 누르면 완료", "Shizuku Running · Tap Grant button below")
+                shizukuInstalled -> tr("Shizuku 설치됨 · 실행 후 '시작'을 눌러주세요", "Shizuku Installed · Open & tap Start")
+                else -> tr("최초 1회만 Wi-Fi + 무료 Shizuku 앱 사용", "One-time Wi-Fi + free Shizuku setup")
+            }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(if (hasPerm || shizukuRunning) statusOk else activeChipText)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = tonalShape(if (hasPerm || shizukuRunning) "#13291B" else activeChipBgHex, 6)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(10)
+            }
+        })
+
+        addHeadsUpGuideSteps(box)
+
+        if (!hasPerm) {
+            lateinit var inlineGrantBtn: TextView
+            inlineGrantBtn = TextView(this).apply {
+                text = tr("Shizuku로 1초 권한 허용", "Grant via Shizuku (1 Tap)")
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                setPadding(dp(10), dp(11), dp(10), dp(11))
+                background = tonalShape(accentBlueHex, 8)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = dp(4)
+                    bottomMargin = dp(8)
+                }
+                setOnClickListener {
+                    if (!ShizukuGrantHelper.isShizukuRunning()) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (ShizukuGrantHelper.isShizukuInstalled(this@MainActivity)) {
+                                tr("Shizuku에서 '시작'을 누른 뒤 돌아와서 다시 탭하세요", "Tap Start in Shizuku, then return and tap again")
+                            } else {
+                                tr("무료 Shizuku 앱을 먼저 설치하고 '시작'을 눌러주세요", "Install free Shizuku first and tap Start")
+                            },
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        ShizukuGrantHelper.openOrInstallShizuku(this@MainActivity)
+                        return@setOnClickListener
+                    }
+                    inlineGrantBtn.isEnabled = false
+                    inlineGrantBtn.text = tr("Shizuku 권한 처리 중...", "Granting via Shizuku...")
+                    ShizukuGrantHelper.grantWriteSecureViaShizuku(this@MainActivity) { ok, msg ->
+                        inlineGrantBtn.isEnabled = true
+                        inlineGrantBtn.text = tr("Shizuku로 1초 권한 허용", "Grant via Shizuku (1 Tap)")
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                        if (ok) {
+                            headsUpGuideExpanded = false
+                            renderTabs(scrollTop = false)
+                        }
+                    }
+                }
+            }
+            box.addView(inlineGrantBtn)
+
+            val btnRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            btnRow.addView(TextView(this).apply {
+                text = if (shizukuInstalled) tr("Shizuku 열기", "Open Shizuku") else tr("Shizuku 무료 설치", "Install Shizuku")
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(activeChipText)
+                setPadding(dp(8), dp(9), dp(8), dp(9))
+                background = tonalShape(activeChipBgHex, 8)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(8)
+                }
+                setOnClickListener { ShizukuGrantHelper.openOrInstallShizuku(this@MainActivity) }
+            })
+            btnRow.addView(TextView(this).apply {
+                text = tr("개발자 옵션 열기", "Developer Options")
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextColor(textPrimary)
+                setPadding(dp(8), dp(9), dp(8), dp(9))
+                background = tonalShape(surfaceNestedHex, 8)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener {
+                    val opened = runCatching {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                        true
+                    }.getOrDefault(false)
+                    if (!opened) {
+                        runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                    }
+                }
+            })
+            box.addView(btnRow)
+        }
+
+        parent.addView(box)
+    }
+
+    private fun addHeadsUpGuideSteps(container: LinearLayout) {
+        val steps = listOf(
+            tr("1단계 · 사전 준비 (최초 1회)", "Step 1 · Prepare Once") to tr(
+                "Wi-Fi 연결 후 Play 스토어에서 무료 'Shizuku' 설치. 개발자 옵션이 없으면 설정 > 휴대전화 정보 > 소프트웨어 정보 > 빌드번호 7번 연속 터치.",
+                "Connect to Wi-Fi and install free 'Shizuku' from Play Store. If Developer Options is hidden, tap Build number 7 times in Settings > About phone > Software info.",
+            ),
+            tr("2단계 · Shizuku 실행", "Step 2 · Start Shizuku") to tr(
+                "Shizuku 실행(알림 권한 반드시 허용) → '페어링' → '개발자 옵션' → '무선 디버깅' 켜고 글자 터치 → '페어링 코드로 기기 페어링' → 상단 Shizuku 알림에 6자리 입력 후 '시작' 터치.",
+                "Open Shizuku (allow notifications) → Pairing → Developer options → enable Wireless debugging, tap its label → Pair with pairing code → enter the 6-digit code in Shizuku's notification → tap Start.",
+            ),
+            tr("3단계 · 1초 권한 허용", "Step 3 · Grant Permission") to tr(
+                "'Shizuku로 1초 권한 허용'을 누르고 팝업에서 '항상 허용'을 선택하면 즉시 삼성 상단 팝업이 꺼집니다.",
+                "Tap 'Grant via Shizuku (1 Tap)' and choose 'Allow all the time'. Samsung heads-up popups turn off immediately.",
+            ),
+            tr("4단계 · 이후 원클릭 끄기/켜기", "Step 4 · Offline 1-Click Toggle") to tr(
+                "완료 후엔 Wi-Fi·무선 디버깅·Shizuku를 모두 꺼도 재부팅 후까지 유지됩니다. 위 스위치 하나로 언제든 끄고 켤 수 있으며, SpotOpen을 끄면 기본 팝업이 자동 복원됩니다.",
+                "After setup, you can turn off Wi-Fi, Wireless debugging, and Shizuku—even across reboots. Toggle anytime with the switch above; turning SpotOpen off restores system popups automatically.",
+            ),
+        )
+        steps.forEachIndexed { idx, (title, body) ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = tonalShape(surfaceNestedHex, 8)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (idx < steps.lastIndex) bottomMargin = dp(8)
+                    else bottomMargin = dp(10)
+                }
+            }
+            card.addView(TextView(this).apply {
+                text = title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f)
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(textPrimary)
+                setPadding(0, 0, 0, dp(3))
+            })
+            card.addView(TextView(this).apply {
+                text = body
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
+                setLineSpacing(dp(3).toFloat(), 1f)
+                setTextColor(textSecondary)
+            })
+            container.addView(card)
+        }
+    }
+
     private fun showHeadsUpSetupDialog() {
         var dialogRef: AlertDialog? = null
         val shizukuRunning = ShizukuGrantHelper.isShizukuRunning()
         val shizukuInstalled = ShizukuGrantHelper.isShizukuInstalled(this)
 
-        val root = LinearLayout(this).apply {
+        val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = tonalShape(surfaceBlockHex, 12)
-            setPadding(dp(20), dp(18), dp(20), dp(14))
+            setPadding(dp(18), dp(18), dp(18), dp(14))
         }
-        root.addView(TextView(this).apply {
+        outer.addView(TextView(this).apply {
             text = tr("삼성 상단 팝업 원클릭 끄기", "One-Click Hide Samsung Popups")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(textPrimary)
             setPadding(0, 0, 0, dp(6))
         })
-        root.addView(TextView(this).apply {
+        outer.addView(TextView(this).apply {
             text = when {
                 shizukuRunning -> tr("Shizuku 실행 중 · 바로 1초 허용 가능", "Shizuku Running · Ready for 1-tap grant")
                 shizukuInstalled -> tr("Shizuku 설치됨 · 실행 후 '시작'을 눌러주세요", "Shizuku Installed · Open & tap Start")
@@ -3107,104 +3302,21 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = dp(10)
             }
         })
-        root.addView(TextView(this).apply {
-            text = tr(
-                "1. Wi-Fi 연결 후 무료 Shizuku 앱에서 무선 디버깅 페어링 → '시작'\n2. 아래 버튼을 눌러 1번만 허용하면 이후 와이파이·Shizuku 없이도 계속 작동합니다.",
-                "1. On Wi-Fi, pair & tap Start inside the free Shizuku app.\n2. Tap below once; afterward it works offline even after reboots.",
-            )
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.8f)
-            setLineSpacing(dp(4).toFloat(), 1f)
-            setTextColor(textSecondary)
-            setPadding(0, 0, 0, dp(12))
-        })
 
-        lateinit var shizukuGrantBtn: TextView
-        shizukuGrantBtn = TextView(this).apply {
-            text = tr("Shizuku로 1초 권한 허용", "Grant via Shizuku (1 Tap)")
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            setPadding(dp(12), dp(13), dp(12), dp(13))
-            background = tonalShape(accentBlueHex, 8)
+        val maxScrollH = (resources.displayMetrics.heightPixels * 0.42f).toInt().coerceAtLeast(dp(220))
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                maxScrollH,
             ).apply {
-                bottomMargin = dp(8)
-            }
-            setOnClickListener {
-                if (!ShizukuGrantHelper.isShizukuRunning()) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        if (ShizukuGrantHelper.isShizukuInstalled(this@MainActivity)) {
-                            tr("Shizuku에서 '시작'을 누른 뒤 돌아와서 다시 탭하세요", "Tap Start in Shizuku, then return and tap again")
-                        } else {
-                            tr("무료 Shizuku 앱을 먼저 설치하고 '시작'을 눌러주세요", "Install free Shizuku first and tap Start")
-                        },
-                        Toast.LENGTH_LONG,
-                    ).show()
-                    ShizukuGrantHelper.openOrInstallShizuku(this@MainActivity)
-                    return@setOnClickListener
-                }
-                shizukuGrantBtn.isEnabled = false
-                shizukuGrantBtn.text = tr("Shizuku 권한 처리 중...", "Granting via Shizuku...")
-                ShizukuGrantHelper.grantWriteSecureViaShizuku(this@MainActivity) { ok, msg ->
-                    shizukuGrantBtn.isEnabled = true
-                    shizukuGrantBtn.text = tr("Shizuku로 1초 권한 허용", "Grant via Shizuku (1 Tap)")
-                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
-                    if (ok) {
-                        dialogRef?.dismiss()
-                        renderTabs(scrollTop = false)
-                    }
-                }
+                bottomMargin = dp(10)
             }
         }
-        root.addView(shizukuGrantBtn)
-
-        val quickRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                bottomMargin = dp(12)
-            }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
-        quickRow.addView(TextView(this).apply {
-            text = if (shizukuInstalled) tr("Shizuku 열기", "Open Shizuku") else tr("Shizuku 무료 설치", "Install Shizuku")
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(activeChipText)
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            background = tonalShape(activeChipBgHex, 8)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
-            }
-            setOnClickListener {
-                ShizukuGrantHelper.openOrInstallShizuku(this@MainActivity)
-            }
-        })
-        quickRow.addView(TextView(this).apply {
-            text = tr("개발자 옵션 열기", "Developer Options")
-            gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTextColor(textPrimary)
-            setPadding(dp(8), dp(10), dp(8), dp(10))
-            background = tonalShape(surfaceNestedHex, 8)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener {
-                val opened = runCatching {
-                    startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-                    true
-                }.getOrDefault(false)
-                if (!opened) {
-                    runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
-                }
-            }
-        })
-        root.addView(quickRow)
+        addHeadsUpGuideSteps(root)
 
         root.addView(View(this).apply {
             setBackgroundColor(Color.parseColor(rowDividerHex))
@@ -3212,6 +3324,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(1),
             ).apply {
+                topMargin = dp(2)
                 bottomMargin = dp(10)
             }
         })
@@ -3244,9 +3357,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                bottomMargin = dp(8)
-            }
+            )
         }
         adbRow.addView(TextView(this).apply {
             text = tr("명령어 복사", "Copy ADB")
@@ -3313,18 +3424,109 @@ class MainActivity : AppCompatActivity() {
             }
         })
         root.addView(adbRow)
+        scroll.addView(root)
+        outer.addView(scroll)
 
-        root.addView(TextView(this).apply {
+        lateinit var shizukuGrantBtn: TextView
+        shizukuGrantBtn = TextView(this).apply {
+            text = tr("Shizuku로 1초 권한 허용", "Grant via Shizuku (1 Tap)")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = tonalShape(accentBlueHex, 8)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(8)
+            }
+            setOnClickListener {
+                if (!ShizukuGrantHelper.isShizukuRunning()) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (ShizukuGrantHelper.isShizukuInstalled(this@MainActivity)) {
+                            tr("Shizuku에서 '시작'을 누른 뒤 돌아와서 다시 탭하세요", "Tap Start in Shizuku, then return and tap again")
+                        } else {
+                            tr("무료 Shizuku 앱을 먼저 설치하고 '시작'을 눌러주세요", "Install free Shizuku first and tap Start")
+                        },
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    ShizukuGrantHelper.openOrInstallShizuku(this@MainActivity)
+                    return@setOnClickListener
+                }
+                shizukuGrantBtn.isEnabled = false
+                shizukuGrantBtn.text = tr("Shizuku 권한 처리 중...", "Granting via Shizuku...")
+                ShizukuGrantHelper.grantWriteSecureViaShizuku(this@MainActivity) { ok, msg ->
+                    shizukuGrantBtn.isEnabled = true
+                    shizukuGrantBtn.text = tr("Shizuku로 1초 권한 허용", "Grant via Shizuku (1 Tap)")
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                    if (ok) {
+                        headsUpGuideExpanded = false
+                        dialogRef?.dismiss()
+                        renderTabs(scrollTop = false)
+                    }
+                }
+            }
+        }
+        outer.addView(shizukuGrantBtn)
+
+        val quickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(6)
+            }
+        }
+        quickRow.addView(TextView(this).apply {
+            text = if (shizukuInstalled) tr("Shizuku 열기", "Open Shizuku") else tr("Shizuku 무료 설치", "Install Shizuku")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(activeChipText)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = tonalShape(activeChipBgHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+            setOnClickListener {
+                ShizukuGrantHelper.openOrInstallShizuku(this@MainActivity)
+            }
+        })
+        quickRow.addView(TextView(this).apply {
+            text = tr("개발자 옵션 열기", "Developer Options")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(textPrimary)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = tonalShape(surfaceNestedHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                val opened = runCatching {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                    true
+                }.getOrDefault(false)
+                if (!opened) {
+                    runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                }
+            }
+        })
+        outer.addView(quickRow)
+
+        outer.addView(TextView(this).apply {
             text = tr("닫기", "Close")
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTextColor(textSecondary)
-            setPadding(dp(12), dp(8), dp(12), dp(2))
+            setPadding(dp(12), dp(6), dp(12), dp(2))
             setOnClickListener { dialogRef?.dismiss() }
         })
 
         dialogRef = AlertDialog.Builder(this)
-            .setView(root)
+            .setView(outer)
             .create()
         dialogRef?.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialogRef?.show()
