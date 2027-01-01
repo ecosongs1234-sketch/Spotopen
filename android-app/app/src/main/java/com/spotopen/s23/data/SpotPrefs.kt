@@ -1,8 +1,10 @@
 package com.spotopen.s23.data
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.PowerManager
+import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -88,6 +90,9 @@ data class SpotConfig(
     val featureTourCompleted: Boolean = false,
     val appLanguage: String = "auto",          // "auto" | "ko" | "en"
     val videoSpeedPct: Int = 100,              // 75 | 100 | 125 | 150 | 200
+
+    // 삼성 시스템 상단 팝업(헤드업) 원클릭 숨김 (WRITE_SECURE_SETTINGS)
+    val suppressSystemHeadsUp: Boolean = false,
 )
 
 object SpotPrefs {
@@ -164,6 +169,7 @@ object SpotPrefs {
             featureTourCompleted = sp.getBoolean("feature_tour_completed", base.featureTourCompleted),
             appLanguage = sp.getString("app_language", base.appLanguage) ?: base.appLanguage,
             videoSpeedPct = sp.getInt("video_speed_pct", base.videoSpeedPct).coerceIn(50, 250),
+            suppressSystemHeadsUp = sp.getBoolean("suppress_system_heads_up", base.suppressSystemHeadsUp),
         )
     }
 
@@ -331,6 +337,7 @@ object SpotPrefs {
             put("feature_tour_completed", cfg.featureTourCompleted)
             put("app_language", cfg.appLanguage)
             put("video_speed_pct", cfg.videoSpeedPct)
+            put("suppress_system_heads_up", cfg.suppressSystemHeadsUp)
             put(KEY_ACCENT_MAP, accentObj)
             put(KEY_EXCLUDED, excludedArr)
         }.toString(2)
@@ -363,6 +370,7 @@ object SpotPrefs {
                 "haptic_enabled", "schedule_enabled", "schedule_auto_saver",
                 "schedule_priority_only", "vip_auto_expand", "show_progress_summary",
                 "pin_active_audio_eq", "onboarding_completed", "feature_tour_completed",
+                "suppress_system_heads_up",
             )
             boolKeys.forEach { k ->
                 if (obj.has(k)) editor.putBoolean(k, obj.optBoolean(k))
@@ -404,6 +412,54 @@ object SpotPrefs {
             }
             editor.apply()
             true
+        }.getOrDefault(false)
+    }
+}
+
+object SystemHeadsUpHelper {
+    const val ADB_GRANT_CMD = "adb shell pm grant com.spotopen.s23 android.permission.WRITE_SECURE_SETTINGS"
+    private const val HEADS_UP_KEY = "heads_up_notifications_enabled"
+
+    fun hasPermission(context: Context): Boolean {
+        return context.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    fun isSystemHeadsUpHidden(context: Context): Boolean {
+        return runCatching {
+            Settings.Global.getInt(context.contentResolver, HEADS_UP_KEY, 1) == 0
+        }.getOrDefault(false)
+    }
+
+    fun setUserSuppressEnabled(context: Context, suppress: Boolean): Boolean {
+        if (!hasPermission(context)) return false
+        val cfg = SpotPrefs.load(context)
+        val hideNow = suppress && cfg.enabled
+        val ok = applyGlobalHeadsUp(context, !hideNow)
+        if (ok) {
+            SpotPrefs.saveBoolean(context, "suppress_system_heads_up", suppress)
+        }
+        return ok
+    }
+
+    fun syncWithServiceActive(context: Context) {
+        if (!hasPermission(context)) return
+        val cfg = SpotPrefs.load(context)
+        if (cfg.suppressSystemHeadsUp) {
+            applyGlobalHeadsUp(context, !cfg.enabled)
+        }
+    }
+
+    fun restoreTemporarily(context: Context) {
+        if (!hasPermission(context)) return
+        if (SpotPrefs.load(context).suppressSystemHeadsUp) {
+            applyGlobalHeadsUp(context, true)
+        }
+    }
+
+    private fun applyGlobalHeadsUp(context: Context, enabled: Boolean): Boolean {
+        return runCatching {
+            Settings.Global.putInt(context.contentResolver, HEADS_UP_KEY, if (enabled) 1 else 0)
         }.getOrDefault(false)
     }
 }

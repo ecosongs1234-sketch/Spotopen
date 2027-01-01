@@ -57,6 +57,7 @@ import com.spotopen.s23.data.SpotHistoryEntry
 import com.spotopen.s23.data.SpotHistoryStore
 import com.spotopen.s23.data.SpotPrefs
 import com.spotopen.s23.data.SpotStrings
+import com.spotopen.s23.data.SystemHeadsUpHelper
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -170,6 +171,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
         createOverlay()
         scheduleBurnInShift()
         syncTorchWatcher(SpotPrefs.load(this))
+        SystemHeadsUpHelper.syncWithServiceActive(this)
         if (SpotPrefs.load(this).pinActiveAudioEq) {
             SpotNotificationListener.instance?.syncActivePlaybackNow()
         }
@@ -198,6 +200,7 @@ class DynamicIslandOverlayService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        SystemHeadsUpHelper.restoreTemporarily(this)
         stopEqAnimation()
         stopChronometer()
         unregisterTorchWatcher()

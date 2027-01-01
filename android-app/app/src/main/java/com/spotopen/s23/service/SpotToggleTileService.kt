@@ -7,6 +7,7 @@ import android.service.quicksettings.TileService
 import com.spotopen.s23.R
 import com.spotopen.s23.data.SpotPrefs
 import com.spotopen.s23.data.SpotStrings
+import com.spotopen.s23.data.SystemHeadsUpHelper
 
 /**
  * 상단 빠른 설정 패널(Quick Settings) SpotOpen 켜기/끄기 타일
@@ -22,6 +23,7 @@ class SpotToggleTileService : TileService() {
         super.onClick()
         val nextEnabled = !SpotPrefs.load(this).enabled
         SpotPrefs.saveBoolean(this, "enabled", nextEnabled)
+        SystemHeadsUpHelper.syncWithServiceActive(this)
         DynamicIslandOverlayService.instance?.refreshOverlay(false)
         syncTile()
     }

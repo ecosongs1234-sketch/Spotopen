@@ -1,5 +1,8 @@
 package com.spotopen.s23
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -40,6 +43,7 @@ import android.widget.Toast
 import android.widget.VideoView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.view.ViewCompat
@@ -49,6 +53,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.spotopen.s23.data.SpotHistoryStore
 import com.spotopen.s23.data.SpotPrefs
 import com.spotopen.s23.data.SpotStrings
+import com.spotopen.s23.data.SystemHeadsUpHelper
 import com.spotopen.s23.service.DynamicIslandOverlayService
 import com.spotopen.s23.service.SpotNotificationListener
 
@@ -527,6 +532,7 @@ class MainActivity : AppCompatActivity() {
         }
         val masterSwitch = createStyledSwitch(cfg.enabled) { checked ->
             SpotPrefs.saveBoolean(this, "enabled", checked)
+            SystemHeadsUpHelper.syncWithServiceActive(this)
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
             renderTabs()
         }
@@ -699,6 +705,8 @@ class MainActivity : AppCompatActivity() {
             SpotPrefs.saveBoolean(this, "always_show_cutout", v)
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
         }
+        addDivider(mainBlock)
+        addSamsungHeadsUpControlRow(mainBlock, cfg.suppressSystemHeadsUp)
         contentContainer.addView(mainBlock)
 
         // 실시간 표시
@@ -1112,10 +1120,12 @@ class MainActivity : AppCompatActivity() {
             SpotPrefs.saveBoolean(this, "lab_strict_privacy", v)
         }
         addDivider(privacyBlock)
+        addSamsungHeadsUpControlRow(privacyBlock, cfg.suppressSystemHeadsUp)
+        addDivider(privacyBlock)
         addActionRow(
             privacyBlock,
             tr("삼성 알림 설정 열기", "Open System Notification Settings"),
-            tr("기본 팝업 스타일을 변경하려면 시스템 설정에서 조정하세요", "Adjust built-in Android notification pop-ups in Settings"),
+            tr("권한 없이 앱별로 '팝업으로 표시'만 끄거나 팝업 스타일 변경", "Disable 'Show as pop-up' per app or adjust style manually"),
         ) {
             runCatching {
                 startActivity(Intent(Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS))
@@ -1474,6 +1484,7 @@ class MainActivity : AppCompatActivity() {
             tr("초기 설정으로 되돌리기", "Reset to Defaults"),
             tr("기본 추천 설정(노치 스타일 · 제스처 등)으로 복원", "Restore initial default layout and gesture presets"),
         ) {
+            SystemHeadsUpHelper.setUserSuppressEnabled(this, false)
             SpotPrefs.resetToDefaults(this)
             DynamicIslandOverlayService.instance?.refreshOverlay(true)
             renderTabs()
@@ -3016,6 +3027,210 @@ class MainActivity : AppCompatActivity() {
 
         @Deprecated("Deprecated in Java")
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private fun addSamsungHeadsUpControlRow(parent: LinearLayout, suppressPref: Boolean) {
+        val hasPerm = SystemHeadsUpHelper.hasPermission(this)
+        if (hasPerm) {
+            val serviceEnabled = SpotPrefs.load(this).enabled
+            val isHidden = SystemHeadsUpHelper.isSystemHeadsUpHidden(this)
+            val switchChecked = if (serviceEnabled) isHidden else suppressPref
+            addToggleRow(
+                parent,
+                tr("삼성 상단 팝업 원클릭 끄기", "One-Click Hide Samsung Popups"),
+                when {
+                    !serviceEnabled && suppressPref ->
+                        tr("일시 복원됨 · SpotOpen을 켜면 삼성 팝업이 다시 꺼집니다", "Paused · Will hide again when SpotOpen is turned on")
+                    isHidden ->
+                        tr("적용 중 · 기본 상단 팝업이 꺼져 SpotOpen만 뜹니다", "Active · System popups hidden; SpotOpen only")
+                    else ->
+                        tr("꺼짐 · 켜면 삼성 기본 상단 팝업을 한 번에 끕니다", "Off · Enable to hide Samsung heads-up popups")
+                },
+                switchChecked,
+            ) { checked ->
+                val ok = SystemHeadsUpHelper.setUserSuppressEnabled(this, checked)
+                Toast.makeText(
+                    this,
+                    when {
+                        !ok -> tr("시스템 설정 변경에 실패했습니다", "Failed to update system setting")
+                        checked -> tr("삼성 기본 상단 팝업을 껐습니다", "Samsung heads-up popups hidden")
+                        else -> tr("삼성 기본 상단 팝업을 복원했습니다", "Samsung heads-up popups restored")
+                    },
+                    Toast.LENGTH_SHORT,
+                ).show()
+                renderTabs(scrollTop = false)
+            }
+        } else {
+            addActionRow(
+                parent,
+                tr("삼성 상단 팝업 원클릭 끄기", "One-Click Hide Samsung Popups"),
+                tr("1회 권한 필요 · 탭하여 원클릭 설정 및 명령어 복사", "1-time setup needed · Tap for guide & command copy"),
+            ) {
+                showHeadsUpSetupDialog()
+            }
+        }
+    }
+
+    private fun showHeadsUpSetupDialog() {
+        var dialogRef: AlertDialog? = null
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = tonalShape(surfaceBlockHex, 12)
+            setPadding(dp(20), dp(20), dp(20), dp(18))
+        }
+        root.addView(TextView(this).apply {
+            text = tr("삼성 상단 팝업 원클릭 끄기", "One-Click Hide Samsung Popups")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(textPrimary)
+            setPadding(0, 0, 0, dp(8))
+        })
+        root.addView(TextView(this).apply {
+            text = tr(
+                "PC ADB 또는 무선 디버깅(LADB 등)으로 아래 명령어를 딱 1번만 실행하면, 이후 데이터 환경이나 재부팅 후에도 원클릭으로 삼성 팝업을 끄고 켤 수 있습니다.",
+                "Run this command once via PC ADB or Wireless Debugging (e.g. LADB). Afterward, you can toggle Samsung popups offline anytime, even after reboots.",
+            )
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setLineSpacing(dp(4).toFloat(), 1f)
+            setTextColor(textSecondary)
+            setPadding(0, 0, 0, dp(14))
+        })
+        root.addView(TextView(this).apply {
+            text = SystemHeadsUpHelper.ADB_GRANT_CMD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.MONOSPACE
+            setTextColor(activeChipText)
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            background = tonalShape(surfaceNestedHex, 8)
+            setTextIsSelectable(true)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(12)
+            }
+        })
+
+        val primaryRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        primaryRow.addView(TextView(this).apply {
+            text = tr("명령어 복사", "Copy Command")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(activeChipText)
+            setPadding(dp(10), dp(11), dp(10), dp(11))
+            background = tonalShape(activeChipBgHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+            setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("SpotOpen ADB Command", SystemHeadsUpHelper.ADB_GRANT_CMD))
+                Toast.makeText(
+                    this@MainActivity,
+                    tr("ADB 명령어를 복사했습니다", "ADB command copied"),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        })
+        primaryRow.addView(TextView(this).apply {
+            text = tr("권한 확인 · 바로 끄기", "Verify & Hide Now")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(dp(10), dp(11), dp(10), dp(11))
+            background = tonalShape(accentBlueHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                if (SystemHeadsUpHelper.hasPermission(this@MainActivity)) {
+                    SystemHeadsUpHelper.setUserSuppressEnabled(this@MainActivity, true)
+                    Toast.makeText(
+                        this@MainActivity,
+                        tr("권한 확인 완료! 삼성 상단 팝업을 껐습니다", "Permission verified! Samsung popups hidden"),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    dialogRef?.dismiss()
+                    renderTabs(scrollTop = false)
+                } else {
+                    Toast.makeText(
+                        this@MainActivity,
+                        tr("아직 권한이 허용되지 않았습니다", "Permission not granted yet"),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        })
+        root.addView(primaryRow)
+
+        val secondaryRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = dp(10)
+            }
+        }
+        secondaryRow.addView(TextView(this).apply {
+            text = tr("개발자 옵션 열기", "Developer Options")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(textPrimary)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = tonalShape(surfaceNestedHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+            setOnClickListener {
+                val opened = runCatching {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                    true
+                }.getOrDefault(false)
+                if (!opened) {
+                    runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                }
+            }
+        })
+        secondaryRow.addView(TextView(this).apply {
+            text = tr("수동 알림 설정", "Manual Settings")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(textPrimary)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            background = tonalShape(surfaceNestedHex, 8)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                dialogRef?.dismiss()
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS))
+                }
+            }
+        })
+        root.addView(secondaryRow)
+
+        root.addView(TextView(this).apply {
+            text = tr("닫기", "Close")
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextColor(textSecondary)
+            setPadding(dp(12), dp(8), dp(12), dp(4))
+            setOnClickListener { dialogRef?.dismiss() }
+        })
+
+        dialogRef = AlertDialog.Builder(this)
+            .setView(root)
+            .create()
+        dialogRef?.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialogRef?.show()
     }
 
     private fun dp(value: Int): Int =
